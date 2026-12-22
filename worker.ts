@@ -1,9 +1,11 @@
 import type { OrcaWorkerApi } from 'orca/worker'
+import {sessionFacts} from './sessions'
 
 // Reads names, statuses and, on request, the last lines of one terminal of the
 // focused repository. It never writes to a terminal, never runs a command and
 // never logs or stores what it read. The page names an agent; the worker looks
 // that agent up again before every read, so a stale or foreign id reads nothing.
+// Model and effort come from the agents' own logs on this computer, see sessions.ts.
 const LINES=60, WIDTH=1400
 const short=(branch?:string|null)=>(branch||'').replace(/^refs\/heads\//,'')
 const flat=(path?:string|null)=>(path||'').replace(/[\\/]+$/,'')
@@ -77,6 +79,8 @@ export default function activate(orca:OrcaWorkerApi){
     }
     if(missing)orca.log('agents.list failed for '+missing+' workspaces: '+[...codes].join(', '))
     if(missing&&missing===active.length)throw fail([...codes][0],'No workspace answered')
+    if((home.hostId||'local')==='local'&&!signal.aborted)
+      await Promise.all(agents.map(async a=>Object.assign(a,await sessionFacts(a.agent,a.sessionId))))
     const members=[...new Set([ctx.workspaceId,...rows.map(w=>w.id)].filter(Boolean))]
     return {
       id:grouped?'repo:'+(home.hostId||'local')+':'+home.projectId:home.id,

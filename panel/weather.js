@@ -104,13 +104,6 @@ globalThis.GuildWeather=(()=>{
         const tip=x+dx*1.6;
         line(g,x,y,tip,y-n,'#789648',1.4);box(g,tip-1,y-n-5,3,7,'#9b593b');box(g,tip,y-n-5,1,5,'#f7bd62');
         line(g,x,y,x-5+dx,y-7,'#acaf56',1.4);
-      }else if(k==='willow'){
-        let prev=x;
-        for(let j=0;j<n;j+=3){
-          const a=x+sin(angle+j*.18)*1.6+dx*(j/n)**2;
-          line(g,prev,y+j,a,y+j+3,'#394f48',1.4);
-          box(g,a+((j%2)?-3:0),y+j,4,3,j%4?'#608248':'#9bb64e');prev=a;
-        }
       }else if(k==='pennant'){
         for(let j=0;j<n;j++){
           const a=round(7*min(1,(n-j)/9)),u=x+(dx+2*sin(t*3+angle+j*.25))*j/n;
@@ -172,7 +165,7 @@ globalThis.GuildWeather=(()=>{
       }
       g.restore();
       // A leaping fish. The two rings start at takeoff and splashdown.
-      const phase=(t+2)%16,x=1080,y=1019;
+      const phase=(t+2)%16,x=1174,y=1050;
       if(phase<1.1){
         const u=phase/1.1;
         g.save();g.translate(x+61*u,y-130*u*(1-u));g.rotate(Math.atan(2.1*(u*2-1)));

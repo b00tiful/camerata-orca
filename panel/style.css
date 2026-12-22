@@ -246,6 +246,36 @@ header{height:58px}footer{height:30px}
 @media(max-width:620px){.brand{display:none}#lang{min-width:44px}#full{display:none}#source{font-size:11px;margin-right:3px}}
 @media(max-width:375px){#talk{padding:1px;margin:0 2px}#rooms{width:78px}#speed{width:62px}}
 
+#profile .actions{position:sticky;bottom:-18px;margin:0 -18px -18px;padding:12px 18px 16px;background:#1d1725;z-index:1}
+.post{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:8px 0 3px;font-size:12.5px;color:var(--dim)}
+.post span{flex:1 1 130px;min-width:0}.post button{font-size:12.5px}.post #assign{display:inline-flex;align-items:center;gap:6px;color:var(--gold)}.post #assign:disabled{opacity:.5}
+/* The team board: cards on parchment, slate or glass, tied by strings to who gave the work. */
+#plan{width:min(980px,96vw);--sheet:#ecd3a0;--card:#fff3cf;--pen:#3a2430;--soft:#7b5a4b}
+#plan[data-region=cave]{--sheet:#251c52;--card:#372a70;--pen:#f3e9ff;--soft:#c4b1ec}
+#plan[data-region=lab]{--sheet:#0d3247;--card:#14506a;--pen:#e6fbff;--soft:#9fd6e4}
+#planBody{position:relative;margin:12px 0 10px;padding:16px;border-radius:8px;background:var(--sheet);border:5px solid #7a4a30;box-shadow:inset 0 0 0 2px #2b1826}
+#plan[data-region=cave] #planBody{border-color:#5b4691}#plan[data-region=lab] #planBody{border-color:#7f96b4}
+#cords{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#chiefs{display:flex;justify-content:center;gap:clamp(14px,12vw,150px);margin-bottom:34px;flex-wrap:wrap}
+#lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.lane{display:grid;align-content:start;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+#lanes.full{grid-template-columns:repeat(4,minmax(0,1fr))}#lanes.full .lane:first-child{grid-column:span 2;grid-template-columns:repeat(2,minmax(0,1fr))}
+.lane h3{grid-column:1/-1;margin:0;font-size:13px;color:var(--pen)}
+.tied::after{content:'';position:absolute;top:-4px;right:9px;width:8px;height:8px;border-radius:50%;background:#fff2c4;border:1.5px solid #a8323c}
+.note{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-width:0;padding:6px 9px 6px 6px;text-align:left;color:var(--pen);background:var(--card);border:1px solid #0003;border-left:4px solid var(--tone);border-radius:4px;box-shadow:0 2px 4px #0005}
+.note:hover,.note:focus-visible{background:var(--card);filter:brightness(1.08);outline:2px solid var(--tone)}
+#chiefs .note{width:auto;max-width:300px}#planBody.traced .note:not(.on){opacity:.38}
+.note canvas{width:36px;height:39px;flex:none}.note div{min-width:0}.note strong{font-size:13.5px}.note small{color:var(--soft);font-size:11.5px}
+.note p{margin:1px 0 0;font-size:12px;line-height:15px;max-height:30px;overflow:hidden;overflow-wrap:anywhere}
+#insights{margin:0 0 8px;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px 16px;font-size:13px}
+#insights b{display:block;font-weight:500;font-size:11.5px;color:var(--dim)}
+@media(max-width:760px){#lanes,#lanes.full,#lanes.full .lane:first-child{grid-template-columns:minmax(0,1fr)}#lanes.full .lane:first-child{grid-column:auto}#chiefs{gap:10px;margin-bottom:20px}}
+/* Choosing a workplace: only the places take the pointer, everything else steps back. */
+.seat{position:absolute;left:0;top:0;z-index:2;border:0;padding:0;background:none;border-radius:12px;cursor:pointer}
+.seat span{position:absolute;left:50%;top:100%;transform:translateX(-50%);padding:5px 10px;display:none;width:max-content;max-width:230px;text-align:center;font-size:12.5px;font-weight:600;line-height:17px;white-space:pre-line;color:#fff2d9;background:#171320f5;border:1px solid var(--gold);border-radius:8px;pointer-events:none}
+.seat:hover,.seat:focus-visible{z-index:3;outline:none;background:none}.seat:hover span,.seat:focus-visible span{display:block}
+#stage.picking #buttons .actor{pointer-events:none;opacity:.55}#stage.picking .hotspot,#stage.picking #porter,#stage.picking #speech{display:none}
+#picker{position:absolute;z-index:5;left:50%;top:60px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100% - 20px);padding:7px 8px 7px 14px;font-size:13px;font-weight:600;color:#fff2d9;background:#171320f5;border:1px solid var(--gold);border-radius:9px;box-shadow:0 3px 12px #0a0614aa}
 .hotspot{position:absolute;left:0;top:0;cursor:pointer;border:0;border-radius:50%;padding:0;background:none}
 .hotspot:hover,.hotspot:focus-visible{background:#ffedac10;box-shadow:inset 0 0 0 1px #ffe89882,0 0 10px #ffc36133}
 .mapTools,.place,.zoom,#overview{z-index:3}

@@ -1,7 +1,8 @@
 /* Draw in world coordinates. All sprite layers share the same pivot
    (feet) and integer coordinates, including the moving arms and tools. */
 const Atelier = (() => {
-  const tau=Math.PI*2, sin=Math.sin,cos=Math.cos,round=Math.round;
+  const tau=Math.PI*2, sin=Math.sin,cos=Math.cos,round=Math.round,max=Math.max,min=Math.min;
+  const breaks=new Set(['gaze','coffee','notes','warm']);
   const ink='#20172e',deep='#35203c',ivory='#fff4c6',gold='#ffcd64',ice='#90ffff';
   const hairs=[
     ['#6f2940','#b7432e','#f16a31','#ffac48'],
@@ -77,11 +78,15 @@ const Atelier = (() => {
     for(const s of [-1,1]){
       const x=s*4+(a.gaze||0);
       pill(s*9-2,-24,5,6,ink);r(s*9-1,-23,3,3,S[1]);r(s*9,-20,1,2,gold);
-      if((Math.floor(t*10)+a.seed)%46===0)r(x-1,-21,3,1,ink);
+      if(a.back)continue;
+      if(blinks(a,t))r(x-1,-21,3,1,ink);
       else {r(x-1,-24,3,1,H[0]);r(x-1,-23,2,4,ink);r(x,-23,1,1,ivory);r(x-1,-20,1,1,D[1])}
       r(x-1,-19,3,1,S[0]);
     }
-    r(0,-18,2,1,S[0]);
+    if(a.back){ // seen from behind: hair down to the collar
+      pill(-10,-31,21,14,ink);pill(-9,-30,19,12,H[0]);r(-8,-29,17,9,H[1]);
+      for(let j=0;j<5;j++){r(-8+j*4,-29,2,8+(j*3)%4,H[2]);r(-7+j*4,-28,1,4,H[3])}
+    }else r(0,-18,2,1,S[0]);
     // Stepped hair silhouette and highlights
     pill(-11,-33,23,9,ink);pill(-9,-36,19,9,ink);r(-5,-37,11,2,ink);
     pill(-10,-32,21,7,H[1]);pill(-8,-35,17,6,H[2]);r(-5,-36,10,2,H[2]);
@@ -97,13 +102,13 @@ const Atelier = (() => {
       }
       r(-10,-31,20,4,H[2]);
     }
-    for(let i=0;i<4;i++){
+    if(!a.back)for(let i=0;i<4;i++){
       const x=-8+i*4,h=[5,3,6,4,5,4][(i+hair)%6],y=-30;
       r(x,y,5,h,ink);r(x,y-1,4,h,H[1]);r(x,y-2,3,h-1,H[2]);r(x,y-2,2,1,H[3]);r(x,y+h-1,2,1,H[0]);
     }
     if(extra===1){
       r(-11,-32,23,3,'#683230');
-      for(const x of [-6,5]){
+      if(!a.back)for(const x of [-6,5]){
         pill(x-5,-35,10,8,ink);pill(x-4,-34,8,6,'#d48436');pill(x-3,-34,6,5,'#226174');
         r(x-2,-33,4,2,'#78d9ed');r(x-2,-33,2,1,ivory);r(x-3,-29,5,1,gold);
       }
@@ -122,7 +127,7 @@ const Atelier = (() => {
         pill(s*11-3,-29,7,11,ink);pill(s*11-2,-28,5,9,D[1]);
         r(s*11-1,-27,3,6,D[3]);r(s*11,-26,1,4,ivory);
       }
-      r(9,-20,1,3,ink);r(4,-17,6,1,ink);r(4,-18,2,2,D[3]);
+      if(!a.back){r(9,-20,1,3,ink);r(4,-17,6,1,ink);r(4,-18,2,2,D[3])}
     }else if(extra===4){
       r(-9,-32,19,2,'#a14929');r(-9,-33,19,1,gold);
       for(let x=-8;x<=8;x+=4)r(x,-36-(x===0?2:0),2,x===0?6:4,gold);
@@ -151,13 +156,14 @@ const Atelier = (() => {
     }
   }
   // One texel per costume pixel. Reuse matching poses across ticks and portraits.
+  const blinks=(a,t)=>{const n=Math.floor(t/2.9+a.seed*.31),u=t/2.9+a.seed*.31-n;return u<.045||u>.09&&u<.125&&n%3===0};
   const poses=new Map();
   let atlasPage,nextPose=0;
   function person(a,t,p){
     if(typeof document==='undefined'){paintPerson(a,t,p);return}
-    const step=p.walk?round(2*sin(t*13)):0;
-    const bob=round(.65*sin(t*3+a.seed)),blink=(Math.floor(t*10)+a.seed)%46===0;
-    const key=[Hall.encode(a.look),a.gaze,a.tint,step,bob,blink,p.left,p.right,p.bend,!!p.walk,round(sin(t*2)*1.5)].join('|');
+    const step=p.walk?round(2*sin(p.phase??t*13)):0;
+    const bob=round(.65*sin(t*3+a.seed)),blink=blinks(a,t);
+    const key=[Hall.encode(a.look),a.gaze,a.back,a.tint,step,bob,blink,p.left,p.right,p.bend,!!p.walk,!!p.sit,round(sin(t*2)*1.5)].join('|');
     let layer=poses.get(key);
     if(!layer){
       if(!atlasPage){
@@ -180,22 +186,25 @@ const Atelier = (() => {
   }
   function paintPerson(a,t,p){
     const {coat,dye,skin}=a.look,D=dyes[dye],S=skins[skin];
-    const walk=p.walk,step=walk?round(2*sin(t*13)):0;
-    const bob=(walk?-Math.abs(step):round(.65*sin(t*3+a.seed)))+(p.bend||0);
-    if(coat===1||coat===3){
+    const walk=p.walk,step=walk?round(2*sin(p.phase??t*13)):0;
+    const bob=(walk?-Math.abs(step):round(.65*sin(t*3+a.seed)))+(p.bend||0)+(p.sit?3:0);
+    if((coat===1||coat===3)&&!p.sit){
       for(let j=0;j<14;j++){
         const w=7+Math.floor(j/3),x=round(j*sin(t*2)*.11);
         r(x-w,-16+j,2*w+1,2,ink);r(x-w+1,-16+j,2*w-1,1,D[0]);r(x-w+1,-16+j,2,1,D[2]);
       }
       r(-10,-4,20,1,gold);
     }
-    for(const s of [-1,1]){
+    if(p.sit)for(const s of [-1,1]){pill(s*6-4,-6,9,7,ink);r(s*6-3,-5,7,3,D[0]);r(s*6-3,-5,7,1,D[1]);r(s*6-3,-1,7,1,'#bc7440')}
+    else for(const s of [-1,1]){
       const x=4*s-2+s*round(Math.abs(step)*.5),y=-6+Math.min(0,s*step);
       r(x,-9,5,6,ink);pill(x-1,y,7,7,ink);r(x,y+2,5,3,'#714033');r(x,y+1,5,1,gold);r(x,y+4,3,1,'#bc7440');
     }
     local(0,bob,1,0,()=>{
       pill(-7,-17,15,13,ink);pill(-6,-16,13,10,D[1]);r(-5,-15,9,7,D[2]);
-      if(coat===0){
+      if(a.back){
+        r(-5,-14,11,8,D[1]);r(0,-14,1,9,D[0]);r(-4,-13,1,6,D[2]);r(5,-13,1,6,D[0]);
+      }else if(coat===0){
         r(-6,-14,13,5,'#5c4253');r(-5,-13,11,3,'#aa7880');r(-4,-13,7,1,ivory);
         for(const x of [-6,5])r(x,-15,2,7,'#82432d');
       }else if(coat===1){
@@ -205,8 +214,8 @@ const Atelier = (() => {
       }else{
         for(let i=0;i<7;i++)r(4-i,-15+i,3,2,ivory);
       }
-      r(-6,-8,13,2,'#552535');r(-1,-8,3,2,gold);r(0,-8,1,1,ivory);
-      pill(-7,-17,15,4,D[0]);r(-5,-16,11,2,D[2]);r(-4,-16,8,1,D[3]);r(0,-15,2,2,gold);
+      r(-6,-8,13,2,'#552535');if(!a.back){r(-1,-8,3,2,gold);r(0,-8,1,1,ivory)}
+      pill(-7,-17,15,4,D[0]);r(-5,-16,11,2,D[2]);r(-4,-16,8,1,D[3]);if(!a.back)r(0,-15,2,2,gold);
       for(const s of [-1,1]){
         const target=s<0?p.left:p.right;
         const [x,y]=target||[s*9,-8+s*step];
@@ -390,9 +399,6 @@ const Atelier = (() => {
       }
     });
   }
-  // Paths through the doorways, in order from the main hall to each wing.
-  const route=[[],[[483,570],[346,570],[346,538]],[[1053,570],[1190,570],[1190,538]],
-    [[628,447],[628,206]],[[768,690],[768,859]]];
   function book(x,y,t,scale=1,dye='#864085'){
     local(x,y,scale,0,()=>{
       for(const side of [-1,1]){
@@ -521,14 +527,31 @@ const Atelier = (() => {
       }
     }
     if(reader){
-      const p=GuildLife.visitPhase(reader,t);
-      if(p<6||p>14){
-        const q=GuildLife.clamp(p<6?(p-3)/3:(16-p)/2);
+      const {at=9,left=9}=reader.dest;
+      if(at<6||left<2){
+        const q=GuildLife.clamp(at<6?(at-3)/3:left/2);
         if(q>0&&q<1)book(1417-115*q,379+163*q-36*sin(q*Math.PI),t,.74);
       }
     }
   }
+  // Breaks away from the own place: a telescope, a fire, a cup on the sofa, notes on the knees.
+  function pause(kind,t){
+    if(kind==='gaze'){
+      let px,py;
+      for(let j=0;j<6;j++){
+        const x=-40+j*16+sin(j*5)*5,y=-118+sin(j*17)*15,on=sin(t*2.2+j*1.3)>-.5;
+        if(j)line(px,py,x,y,'#d9c5ff90',1);
+        if(on)sparkle(x,y,j%2?ice:gold,3);px=x;py=y;
+      }
+    }else if(kind==='notes'){
+      book(0,-21,t,.86);const x=9+sin(t*7)*6;line(x,-22,x+8,-42,ink,4);line(x,-22,x+8,-42,ivory,2);
+    }else{
+      const sip=max(0,sin(t*.9))**6;cup(27-13*sip,-30-24*sip,t);
+      if(kind==='warm')for(let j=0;j<5;j++){const q=(t*.5+j*.2)%1;r(-34+j*17+sin(t*3+j)*4,-8-q*70,2,3,j%2?gold:'#ff9a4d')}
+    }
+  }
   function workbench(a,k,t){
+    if(breaks.has(a.dest?.activity)){pause(a.dest.activity,t);return}
     if(a.dest?.activity==='taste'){
       circle(0,-21,29,9,ivory,ink,3);pill(-16,-33,33,13,'#cc5737');r(-13,-31,26,5,gold);
       const x=20+sin(t*4)*5,y=-36-14*Math.max(0,sin(t*4));
@@ -559,7 +582,7 @@ const Atelier = (() => {
     if(!scene.lead&&!scene.aide)return;
     const plan=Math.floor(t/8)%6,beat=(t%8)/8,q=Math.sin(beat*Math.PI);
     const mail=scene.mail,d=mail?t-mail.at:9;
-    const left=scene.lead?.state==='working',right=scene.aide?.state==='working';
+    const left=scene.lead?.state==='working'&&!scene.lead.away,right=scene.aide?.state==='working'&&!scene.aide.away;
     const tour=mail&&d<4.85,stamp=tour&&!mail.back&&d<1.4;
     const shine=scene.crash?'#ff6a62':stamp?gold:ice;
     const desk=HubWorld.anchors.command;
@@ -677,49 +700,47 @@ const Atelier = (() => {
   }
 
 
-  function position(a,t){
-    if(a.pinned)return {x:GuildLife.seats[a.role][0],y:507};
-    const visit=GuildLife.visit(a,t);
+  function position(a,t,crowd){
+    if(a.pinned)return GuildLife.round(a,t)||{x:GuildLife.seats[a.role][0],y:507};
+    // A new workplace comes first: straight there, breaks later.
+    const fresh=t-a.called<26,visit=!fresh&&GuildLife.visit(a,t,crowd);
     if(visit)return visit;
     if(a.slot===8&&a.job!==6)return {x:121,y:716};
     let [x,y]=HubWorld.spots[a.slot];
+    if(fresh)return {x,y};
     if(a.state==='working'){
       if(a.job===0)x-=16;
       if(a.job>=3)x-=9;
-      const trip=GuildLife.circuit(a,t,x,y);
+      const trip=GuildLife.circuit(a,t,x,y,crowd);
       if(trip)return trip;
     }else if(a.state==='done'){
-      const phase=(t+a.seed%4)%32;
-      if(phase>8&&phase<22){
+      const phase=(t+a.seed%4)%32,turn=Math.floor((t+a.seed%4)/32),luck=k=>GuildPaths.dice(a.seed,turn,k);
+      if(phase>8+2*luck(1)&&phase<22-2*luck(2)){
         if(a.slot===3)return {x:222,y:519};
-        if(a.slot===5)return {x:1343,y:575,activity:'read'};
-        x+=(x<768?1:-1)*40;
+        if(a.slot===5)return {x:1343,y:566,activity:'read'};
+        [x,y]=GuildPaths.settle(x+(luck(3)<.5?-1:1)*(28+22*luck(4)),y+24*(luck(5)-.5));
       }
     }
     return {x,y};
   }
-  function advance(a,t,dt,snap=false){
+  function advance(a,t,dt,snap=false,crowd){
     a.seed=Hall.hash(a.id)%401;
     a.size=a.pinned?.59:.52;
-    const dest=position(a,t);
+    const dest=position(a,t,crowd),gait=GuildPaths.gait(a);
     if(snap||a.x==null){
-      a.x=dest.x;a.y=dest.y;a.walking=false;a.path=[];a.dest=dest;return;
+      gait.here=t-2;a.away=!!(a.pinned&&dest.activity);
+      a.x=dest.x;a.y=dest.y;a.walking=false;a.path=[];a.dest=dest;a.map=HubWorld.anchors.ground;return;
     }
-    if(!a.dest||a.dest.x!==dest.x||a.dest.y!==dest.y){
-      const from=HubWorld.zone(a.x,a.y),to=HubWorld.zone(dest.x,dest.y);
-      const west=[[483,570],[346,570],[345,716]];
-      const exit=from===1&&a.y>680?west:route[from];
-      const entry=to===1&&dest.y>680?west:to===1&&dest.y>620?[[483,570],[346,570],[346,640]]:route[to];
-      a.path=from===to?[]:[...exit.slice().reverse(),...entry];
-      a.path.push([dest.x,dest.y]);a.dest=dest;
+    const map=HubWorld.anchors.ground;
+    if(!a.dest||a.dest.x!==dest.x||a.dest.y!==dest.y||a.map!==map){
+      if(!a.dest||a.dest.x!==dest.x||a.dest.y!==dest.y||a.path.length)a.path=GuildPaths.stroll(a,dest.x,dest.y);
+      a.map=map;
     }
-    let budget=dt*103;
-    while(a.path.length&&budget>0){
-      const [x,y]=a.path[0],dx=x-a.x,dy=y-a.y,d=Math.hypot(dx,dy);
-      if(d<=budget){a.x=x;a.y=y;a.path.shift();budget-=d}
-      else {a.x+=dx*budget/d;a.y+=dy*budget/d;break}
-    }
+    a.dest=dest;
+    GuildPaths.walk(a,dt,a.state==='done'?82:101,crowd);
     a.walking=a.path.length>0;
+    if(a.walking)gait.here=t;
+    a.away=!!(a.pinned&&(a.walking||dest.activity));
   }
   // A second craft motion breaks up long builds. Never changes the agent's state.
   function finishCraft(k,t,p){
@@ -776,14 +797,15 @@ const Atelier = (() => {
       familiar(2,t,38+sin(t*4)*23,-80,1.35);
     }
   }
-  function drawActor(a,t,company,scene){
+  function drawActor(a,t,company,scene,region){
     const mood=scene?.sky?.mood;
     a.tint=mood==='night'?'#7560dd1c':mood==='rain'?'#468ada14':null;
     a.gaze=a.pinned&&sin((t+(a.role==='lead'?.35:0))*1.57)>-.33?(a.role==='lead'?1:-1):0;
-    if(a.charm)familiar(a.charm,t+a.seed,a.x+(a.role==='aide'?31:-31),a.y-43,.94);
+    const top=a.dest?.thing?.act==='board'&&!a.walking; // a companion does not hide the board
+    if(a.charm)familiar(a.charm,t+a.seed,a.x+(top?25:a.role==='aide'?31:-31),a.y-(top?84:43),.94);
     local(a.x,a.y,a.size,0,()=>{
       circle(0,2,43,10,'#210f2d89');
-      if(a.pinned){
+      if(a.pinned&&!a.away){
         const side=a.role==='lead'?1:-1;
         const beat=t-(side<0?.43:0),busy=a.state==='working';
         const wave=busy&&scene?.mail?.sender===a.id&&t-scene.mail.at<1.65;
@@ -793,29 +815,46 @@ const Atelier = (() => {
         if(a.state!=='working')bubble(a.state,t);
         return;
       }
-      const mobile=a.state==='working'&&(a.walking||a.dest?.y===571);
-      const guest=['read','taste'].includes(a.dest?.activity)&&!a.walking;
+      const mobile=a.state==='working'&&!a.pinned&&(a.walking||a.dest?.activity==='errand');
+      const activity=a.dest?.activity,guest=(activity==='read'||activity==='taste'||activity==='curio'||breaks.has(activity))&&!a.walking;
       const k=mobile||a.walking||guest||a.state!=='working'?-1:a.job;
-      let p={walk:a.walking};
-      if(k===0){smithBack(t);p=smithPose(t)}
-      if(k===1){runeWheel(t);p={left:[-14,round(-16+sin(t*3)*3)],right:[14,round(-16+cos(t*3)*3)]}}
-      if(k===2)p={left:[-11,-14],right:[13,round(-18+sin(t*3)*4)]};
-      if(k>=3)p={right:[12,round(-14+sin(t*3)*2)]};
+      const gait=a.gait||{},stepping=a.walking&&!(gait.v<9),work=GuildPaths.pulse(t,a.seed),w=work.t;
+      let p={walk:stepping,phase:(gait.step||0)*.128};
+      // Eyes follow the way, a stop is for looking round, and going away shows the back.
+      a.back=a.walking?!!gait.up&&stepping:guest&&(activity==='gaze'||activity==='warm'&&a.y<500);
+      a.gaze=a.back?0:a.walking?(stepping?(Math.abs(gait.hx)>.4?Math.sign(gait.hx):0):gait.look):work.idle?work.look:GuildPaths.glance(t,a.seed);
+      const lean=stepping?.05*gait.hx*min(1,gait.v/100)+.018*sin(gait.step*.064):0;
+      if(k===0){smithBack(t);p=smithPose(w)}
+      if(k===1){runeWheel(t);p={left:[-14,round(-16+sin(w*3)*3)],right:[14,round(-16+cos(w*2.3)*3)]}}
+      if(k===2)p={left:[-11,-14],right:[13,round(-18+sin(w*3)*4)]};
+      if(k>=3)p={right:[12,round(-14+sin(w*3)*2+sin(w*1.3))]};
       if(k===6){
         const tossing=a.dest?.activity==='saute';
         p={bend:round(1.2+sin(t*6)),left:[-12,-12+round(3*sin(t*5))],right:[13,-12+round(5*sin(t*(tossing?5:7)))]};
       }
-      if(k===7||guest)p={left:[-10,-11],right:[10,-12+round(2*sin(t*4))],bend:2};
+      if(k===7||guest)p={left:[-10,-11],right:[10,-12+round(2*sin(w*4))],bend:2};
+      const thing=guest&&a.dest.thing,age=t-(gait.here??t),left=(a.dest?.until??t+9)-t,look=thing&&[(thing.look[0]-a.x)/(a.size*2.6),(thing.look[1]-a.y)/(a.size*2.6)];
+      if(thing){p=GuildCurios.pose(thing,age,left,w,...look);a.back=!!p.back;a.gaze=p.back?0:p.gaze||0}
+      if(stepping&&gait.hail>0)p.right=[13,-25+round(2*sin(t*13))];
+      if(guest&&breaks.has(activity)){
+        const sip=max(0,sin(t*.9))**6;
+        p=activity==='gaze'?{right:[13,-21],left:[-9,-12],bend:round(sin(t*1.3))}:activity==='notes'?{sit:true,left:[-9,-9],right:[round(8+sin(t*7)*2),-10],bend:1}
+          :{sit:activity==='coffee',left:[-9,-8],right:[round(10-4*sip),round(-11-9*sip)]};
+      }
       if(!guest&&k<0&&!a.walking&&a.state!=='done')p.right=[12,-21+round(sin(t*5)*2)];
-      const phase=(t+4*k)%19;
+      const phase=(t+4*k+a.seed*2.3)%19;
       const finishing=k>=0&&k<6&&phase>=14.5;
       if(finishing)p={left:[-13,-14],right:[15,-14-round(4*sin(Math.PI*(phase-14.5)/4.5))]};
-      local(0,0,2.6,k===6?.065+.06*sin(t*5):0,()=>person(a,t,p));
+      local(0,0,2.6,k===6?.065+.06*sin(t*5):lean,()=>person(a,t,p));
+      if(thing){
+        if(thing.act==='gaze')pause('gaze',t);else local(0,0,2.6,0,()=>GuildCurios.draw(kit,thing,age,left,t,...look,region));
+        return;
+      }
       if(mobile&&a.job!==6)carry(a.job,t);
       if(mobile&&a.job===6){
         pill(10,-20,26,11,ink);pill(12,-18,22,7,'#bb6640');r(17,-23,10,6,gold);r(25,-22,6,4,'#a7dd61');
       }
-      if(k===0&&!finishing)hammer(t,p);
+      if(k===0&&!finishing)hammer(w,p);
       if(k===1&&!finishing)magic(t);
       if(k===2&&!finishing)holo(t);
       if(k>=3&&k<6)otherArt(k,t);
@@ -909,7 +948,7 @@ const Atelier = (() => {
       }
     });
     meeting(t,scene);
-    if(!scene.lead||scene.lead.state!=='working')return;
+    if(!scene.lead||scene.lead.state!=='working'||scene.lead.away)return;
     const binX=878-24*sin(clamp((phase-8.7)/3)*Math.PI);
     bot(binX,531,t,'bin',phase>10.3&&phase<11.6);
     if(toss&&phase<10.4){
@@ -1032,8 +1071,9 @@ const Atelier = (() => {
       }
     }
     // A bookshop cat on the top shelf, with one flicking ear and tail.
-    if(view.covers({x:1326,y:620})){
-      local(1326,620,2,0,()=>{
+    const [cx,cy]=HubWorld.anchors.archive.cat;
+    if(view.covers({x:cx,y:cy})){
+      local(cx,cy,2,0,()=>{
         const elapsed=t-scene?.cat;
         if(elapsed>=0&&elapsed<2.8){
           const k=sin(elapsed*Math.PI/2.8);
@@ -1053,6 +1093,25 @@ const Atelier = (() => {
       });
     }
   }
+  // While a workplace is being chosen the hub dims and every place shows its ring.
+  function places(t,pick){
+    r(0,0,HubWorld.width,HubWorld.height,'#0c081c70');
+    HubWorld.spots.forEach(([x,y],i)=>{
+      const hot=i===pick.spot,own=i===pick.agent?.slot,c=hot?'#fff0b8':own?gold:ice;
+      if(hot){light(x,y-18,118,'#ffcf6bb0');light(x,y,66,'#fff2c0c0')}else light(x,y,46,own?'#ffcf6b60':'#7feaff44');
+      circle(x,y,40,14,hot?'#ffe08a66':'#1b143555',c,hot?3:2);
+      for(let j=0;j<8;j++){const q=j*tau/8+t*(hot?.9:.25);r(x+cos(q)*40-2,y+sin(q)*14-1,4,3,c)}
+      if(!hot)return;
+      // Corner brackets around the whole workplace.
+      const grow=round(sin(t*5)*1.5),w=50+grow,top=y-78-grow,low=y+20+grow;
+      for(const s of [-1,1])for(const [b,d] of [[top,1],[low,-1]]){
+        const u=x+s*w;r(min(u,u-s*15)-1,b-2,17,5,ink);r(u-2,min(b,b+d*15)-1,5,17,ink);
+        r(min(u,u-s*15),b-1,15,3,gold);r(u-1,min(b,b+d*15),3,15,gold);
+      }
+    });
+  }
+  // What other modules need to paint people in the same style.
+  const kit={g:()=>g,r,pill,limb,line,circle,light,sparkle,local,book:(x,y,t,s,c)=>book(x,y,t,s*.5,c),flip(d,draw){g.save();if(d<0){g.translate(1,0);g.scale(-1,1)}draw();g.restore()}};
   function draw(ctx,actors,t,region,view,focus,scene){
     g=ctx;g.clearRect(0,0,view.w,view.h);
     g.save();g.translate(view.tx,view.ty);g.scale(view.scale,view.scale);
@@ -1069,27 +1128,38 @@ const Atelier = (() => {
     wildlife(t,view,scene);
     GuildFauna.draw(g,view,t,region,scene);
     if(view.covers({x:1325,y:450}))archive(t,actors.find(a=>a.slot===10),actors.find(a=>a.dest?.activity==='read'&&a.slot<6));
-    threads(actors,focus,t);
+    const pick=scene?.pick;
+    if(pick)places(t,pick);else threads(actors,focus,t);
     const visible=actors.filter(a=>view.covers(a));
     const resting=visible.filter(a=>a.state==='done'&&!a.walking);
     const pair=resting.length>1?[resting[Math.floor(t/5)%resting.length],resting[(Math.floor(t/5)+1)%resting.length]]:[];
-    for(const a of visible.sort((a,b)=>a.y-b.y)){
+    // One order from back to front for people, robots and the furniture that is drawn live.
+    const queue=visible.map(a=>[a.y,()=>{
       if(focus===a.id){
         circle(a.x,a.y,32,9,'#ffcc7136',gold,1);
         light(a.x,a.y-20,54,'#ffdd7e58');
         const v=a.y-85+sin(t*5)*2;
         poly([[a.x-6,v],[a.x+6,v],[a.x,v+6]],gold,ink,1);
       }
-      const counter=a.slot===8&&a.job===6&&a.y>635&&a.y<680&&a.x<330&&g.clip;
-      if(counter){g.save();g.beginPath();g.rect(0,0,1536,651);g.clip()}
-      drawActor(a,t,pair.includes(a),scene);
-      if(counter)g.restore();
+      const hidden=(!a.pinned||a.away)&&GuildPaths.behind(g,a.x,a.y);
+      drawActor(a,t,pair.includes(a),scene,region);
+      if(hidden)g.restore();
+    }]);
+    // A preview of the agent stands where nobody else does.
+    if(pick?.agent&&pick.spot>=0){
+      const [x,y]=HubWorld.spots[pick.spot],busy=actors.some(a=>!a.walking&&Math.hypot(a.x-x,a.y-y)<34);
+      if(!busy)queue.push([y,()=>{g.save();g.globalAlpha=.72;local(x,y,.52*2.6,0,()=>person(pick.agent,t,{}));g.restore()}]);
     }
-    if(view.covers({x:210,y:645}))kitchen(t,actors.find(a=>a.slot===8&&a.state==='working'));
+    if(view.covers({x:210,y:645}))queue.push([692,()=>kitchen(t,actors.find(a=>a.slot===8&&a.state==='working'))]);
     if(scene){
-      if(view.covers({x:768,y:500}))atlas(t,scene);
+      if(view.covers({x:768,y:500}))queue.push([526,()=>atlas(t,scene)]);
+      if(view.covers({x:662,y:440}))queue.push([470.5,()=>GuildCurios.board(kit,t,scene,region,hairs)]);
+      if(view.covers(scene.waiter))queue.push([scene.waiter.y,()=>bot(scene.waiter.x,scene.waiter.y,t,'serve',!!scene.delivery)]);
+    }
+    if(scene?.folk)queue.push(...GuildFolk.layers(kit,scene,t,region,view));
+    for(const [,show] of queue.sort((a,b)=>a[0]-b[0]))show();
+    if(scene){
       courier(scene,t,actors);
-      if(view.covers(scene.waiter))bot(scene.waiter.x,scene.waiter.y,t,'serve',!!scene.delivery);
       const tea=scene.refreshment;
       if(tea){
         const p=GuildLife.clamp((t-tea.at)/.9);

@@ -40,6 +40,7 @@
       <button id="porter" aria-label="Позвать робота-официанта" title="Плюш • Заказать чай"></button>
       <div id="speech" hidden></div>
       <div id="sceneNote" class="sceneNote" data-ui hidden></div>
+      <div id="picker" data-ui hidden><span id="pickerText" role="status"></span><button id="pickerStop" type="button">Отмена</button></div>
       <div class="place" data-ui>
         <svg viewBox="0 0 24 24"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z"/></svg>
         <select id="zone" aria-label="Перейти в зону"></select>
@@ -106,6 +107,12 @@
   <pre id="output" tabindex="0" dir="ltr"></pre>
   <div class="top"><span id="watchState"></span><button id="follow">К последней строке</button></div>
 </dialog>
+<dialog id="plan" aria-labelledby="planTitle">
+  <div class="top"><h2 id="planTitle">Доска команды</h2><button type="button" class="close" aria-label="Закрыть">×</button></div>
+  <div id="planBody"><canvas id="cords" aria-hidden="true"></canvas><div id="chiefs"></div><div id="lanes"></div></div>
+  <ul id="insights" aria-label="Наблюдения"></ul>
+  <small>Нити показывают, кто кому поручил работу. Нажми на карточку, чтобы найти агента на карте.</small>
+</dialog>
 <dialog id="guide" aria-labelledby="guideTitle">
   <div class="top"><h2 id="guideTitle">Полевой атлас</h2><button type="button" class="close" aria-label="Закрыть">×</button></div>
   <div id="biomes" role="group" aria-label="Среда обитания"></div>
@@ -132,6 +139,11 @@
     <label>Модель<input id="model" maxlength="50" placeholder="Не указана"></label>
     <label>Рассуждение<input id="effort" maxlength="18" placeholder="Не указано"></label>
   </div>
+  <div class="post">
+    <span id="post"></span>
+    <button id="release" type="button" title="Вернуть автоматический выбор места">Авто</button>
+    <button id="assign" type="button"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.5-7-11.5a7 7 0 0 1 14 0C19 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Назначить рабочее место</button>
+  </div>
   <small id="realMeta"></small>
   <label id="taskLabel">Задача в демо<input id="taskName" maxlength="110"></label>
   <div id="outfit"></div>
@@ -155,12 +167,15 @@
 <script src="model.js"></script>
 <script src="dashboard.js"></script>
 <script src="world.js"></script>
+<script src="paths.js"></script>
 <script src="camera.js"></script>
 <script src="life.js"></script>
 <script src="grove.js"></script>
 <script src="weather.js"></script>
 <script src="music.js"></script>
 <script src="creatures.js"></script>
+<script src="curios.js"></script>
+<script src="folk.js"></script>
 <script src="art.js"></script>
 <script src="bridge.js"></script>
 <script src="main.js"></script>

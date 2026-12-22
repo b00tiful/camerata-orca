@@ -169,10 +169,18 @@ globalThis.GuildFauna=(()=>{
   }
   const water={duck:cream,duckling:sun,swan:'#fffafa',koi:'#ff8655',perch:'#67cbab',ray:'#9875ca',
     seahorse:'#ffc454',eel:'#88f1ff',puffer:'#ffdd8c',whale:'#57b0e3',salamander:'#fe8b98',carp:'#e5adc7'};
-  function swimmer(k,t){
+  // calm: 0 swimming, 1 at rest. A resting duck dabbles, a swan bends its neck to preen.
+  function swimmer(k,t,calm=0){
     if(k==='duckling')g.scale(.76,.76);
-    const c=water[k],f=sin(t*7);
-    if(k==='duck'||k==='duckling'||k==='swan'){
+    const c=water[k],f=sin(t*7),busy=calm>.8&&sin(t*1.15)>.1;
+    if(busy&&(k==='duck'||k==='duckling')){
+      const u=round(sin(t*9));
+      block(-5,-13,10,13,c);block(-3,-17,6,6,c);pixel(-2,-10,5,6,k==='duckling'?pink:'#d4ac97');
+      pixel(-7+u,-3,3,2,'#ff932c');pixel(4-u,-3,3,2,'#ff932c');
+    }else if(busy&&k==='swan'){
+      block(-9,-7,16,9,c);for(let j=0;j<5;j++)pixel(-11+j*2,-9+j,3,6,cream);
+      block(2,-13,6,8,c);const n=round(sin(t*5));block(-4,-12+n,8,6,c);pixel(-2,-10+n,2,2,ink);pixel(-7,-9+n,4,2,'#ff932c');
+    }else if(k==='duck'||k==='duckling'||k==='swan'){
       const swan=k==='swan',h=swan?19:10;
       if(swan)block(2,-16,5,15,c);
       block(-9,-6,16,8,c);block(1,-h,8,8,c);pixel(6,2-h,2,2,ink);
@@ -200,17 +208,27 @@ globalThis.GuildFauna=(()=>{
         const p=t%7/1.4;for(let i=-2;i<=2;i++)pixel(i*p*5,-8-40*p*(1-p),1,2,sky);
       }
     }
+    if(calm>.5){const w=11+round(t*3%5);pixel(-w,2,5,1,'#9cdff9');pixel(w-5,2,5,1,'#9cdff9');pixel(-4,4,9,1,'#6eabc8');return}
     pixel(-13,2,9,1,'#9cdff9');pixel(5,1,6,1,'#ade8da');pixel(-17,4,5,1,'#6eabc8');
   }
-  function puppet(v,k,x,y,facing,z,t,speed=1,hop=0,nod=false){
+  function puppet(v,k,x,y,facing,z,t,speed=1,hop=0,nod=false,calm=0){
     if(!v.covers({x,y}))return;
     g.save();g.translate(round(x),round(y));g.scale(z*facing,z);
     if(land[k]){
       pixel(-9,0,18,2,'#200d3591');pixel(-6,2,12,1,'#270f3e70');
       g.translate(0,-round(hop));animal(k,t,speed,nod);
     }else if(wings[k])flier(k,t);
-    else swimmer(k,t);
+    else swimmer(k,t,calm);
     g.restore();
+  }
+  // Free grazing: a few steps to another spot along a bent line, then a rest of its own
+  // length. A pure function of time, so nothing jumps when the map comes back into view.
+  function roam(t,seed,w,h,pace=26){
+    const B=5.4,T=t/B+seed*.373,n=floor(T),u=T-n,dice=GuildPaths.dice;
+    const spot=k=>{const a=dice(seed,k,1)*PI*2,r=Math.sqrt(dice(seed,k,2));return [cos(a)*r*w,sin(a)*r*h]};
+    const [x,y]=spot(n),[X,Y]=spot(n+1),d=Math.hypot(X-x,Y-y),go=min(.9,.08+d/pace/B),late=(1-go)*dice(seed,n,3);
+    const q=max(0,min(1,(u-late)/go)),e=q*q*(3-2*q),bend=(dice(seed,n,4)-.5)*min(14,d*.5)*sin(q*PI);
+    return {x:x+(X-x)*e,y:y+(Y-y)*e+bend*h/(w+h)*1.4,dir:X<x?-1:1,moving:q>0&&q<1};
   }
   // Families emerge from opposite edges of the trees, slow down to feed and
   // turn around. Pairs stop on a shared clock, with a lag for their young.
@@ -224,13 +242,15 @@ globalThis.GuildFauna=(()=>{
     [['slime','slime'],['beetle','mushroom'],['mole','hedgehog'],['wolf','fox'],['ram','boar']],
     [['robot','gecko'],['tortoise','frog'],['gecko','beetle'],['otter','crab'],['axolotl','snail']]
   ];
+  // Only one of the two clearings has visitors at a time, unless somebody leaves berries.
   function clearing(v,t,index,region,night,rain,feed){
     const east=index===1,x=east?1196:340,y=200;
     if(!v.covers({x,y}))return;
-    const time=t+6+8*index,period=east?24:31,phase=time%period;
     const pool=(east?games:herds)[region];
-    const pair=pool[floor(time/period)%pool.length];
-    const food=feed>=0&&feed<7;
+    const visit=floor((t+6)/28),phase=(t+6)%28,period=28;
+    const pair=pool[(visit>>1)%pool.length];
+    const food=feed>=0&&feed<7,empty=visit%2!==index;
+    if(empty&&!food)return;
     const side=east?-1:1;
     const blend=food?min(1,feed/1.3,(7-feed)/1.6):0;
     if(food){
@@ -238,18 +258,19 @@ globalThis.GuildFauna=(()=>{
     }
     for(let j=0;j<2;j++){
       const u=phase-j*.86;
-      if(u<0||u>period-1)continue;
+      if(!food&&(u<0||u>period-1))continue;
       const m=u/(period-1);
       const forage=!east&&m>.3&&m<.66;
-      const a=east?u*.59:0;
-      const path=east?58*sin(a):m<.3?-82+270*m:m<.66?-1:240*(m-.66);
+      // The east clearing is for a game of tag, the west one for grazing.
+      const own=east?roam(t-j*.7,visit+40,58,15,62):roam(t,visit*2+j,17,8),wide=forage?sin((m-.3)/.36*PI):0;
+      const path=east?own.x:m<.3?-82+270*m:m<.66?-1+own.x*wide:240*(m-.66);
       const dx=(path-j*16)*(1-blend)+blend*(j?18:-18);
-      const dy=(east?13*cos(a):j*16-9)*(1-blend)+j*6*blend;
-      const dir=blend>.55?(j?-1:1):cos(a)>0?1:-1;
-      const pause=forage||blend>.9;
+      const dy=(east?own.y+j*5:j*16-9+own.y*wide)*(1-blend)+j*6*blend;
+      const dir=blend>.55?(j?-1:1):east||forage&&wide>.3?own.dir*(east?side:1):1;
+      const pause=east?!own.moving:forage&&!own.moving||blend>.9;
       const gait=pause?0:1;
-      const hop=gait*abs(sin(u*6.5))*(pair[j]==='hare'||pair[j]==='slime'?7:1.4);
-      const fade=min(1,u,(period-1)-u);
+      const hop=gait*abs(sin(u*6.5))*(pair[j]==='hare'||pair[j]==='slime'?7:east?3:1.4);
+      const fade=empty?blend:max(blend,min(1,u,(period-1)-u));
       g.save();g.globalAlpha=fade;
       puppet(v,pair[j],x+side*dx,y+dy,dir*side,j?1.18:1.72,t+j,gait,hop,pause&&sin(t*4-j)>.15);
       g.restore();
@@ -266,49 +287,112 @@ globalThis.GuildFauna=(()=>{
   function flock(v,t,region,night){
     for(let j=0;j<3;j++){
       const u=t+11*j+7,pass=floor(u/26),x=(u%26)/26*1700-82;
+      if((pass+j)%3===2||j===1&&pass%2)continue; // an empty sky between visits
       const k=night&&j===0?'bat':flybys[region][(pass+j*2)%6];
       const dir=j===1?-1:1;
       const yy=j===0?64:j===1?872:249;
       if(j!==1&&x>451&&x<1085)continue;
-      for(let n=0;n<(k==='phoenix'?1:3);n++){
+      for(let n=0;n<(['phoenix','wyvern','drake','drone','kestrel'].includes(k)?1:2);n++){
         const a=u-.39*n;
-        const px=(dir<0?1536-x:x)-dir*n*26,py=yy+sin(a*1.04)*11+(n===1?10:-5);
+        const px=(dir<0?1536-x:x)-dir*n*26+17*sin(u*.83+pass*2+n),py=yy+13*sin(u*.41+pass*1.7)+sin(a*1.04)*11+(n===1?10:-5);
         puppet(v,k,px,py,dir,n?1:1.36,t+n*.3);
       }
     }
   }
-  function river(v,t,region,rain,night){
+  // One family tours the river. It comes out from under the middle bridge, rounds the
+  // piers and boats on open water, rests at a few places and returns below the bridge.
+  // The way is found on the lagoon map, so every theme has its own clear course.
+  const calls=[[768,1047],[704,1041],[640,1027,7],[578,1018],[546,1006,6],[518,1016],[494,1042],[372,1040],[354,1052,4],[374,1064],[480,1064],[606,1057,3],[704,1041],[768,1047,3],
+    [872,1040],[930,1028],[985,1036,4],[1000,1012],[1012,994,6],[1034,998],[1046,1018],[1036,1042],[1000,1054,3],[880,1048],[768,1047]];
+  const pace=17,ramp=1.6,away=9;
+  let water0=null,course=null;
+  function voyage(){
+    const m=HubWorld.anchors.lagoon;if(!m||m===water0)return course;
+    water0=m;const pts=[],marks=[];
+    calls.forEach(([x,y],i)=>{
+      const line=i&&abs(x-768)>40&&abs(calls[i-1][0]-768)>40?GuildPaths.route(calls[i-1][0],calls[i-1][1],x,y,m):[[x,y]];
+      for(const [a,b] of line){
+        const [u,w]=pts[pts.length-1]||[a,b],n=max(1,round(Math.hypot(a-u,b-w)/4));
+        for(let q=pts.length?1:n;q<=n;q++)pts.push([u+(a-u)*q/n,w+(b-w)*q/n]);
+      }
+      marks.push(pts.length-1);
+    });
+    // Round the corners as far as the open water allows.
+    for(let r=0;r<40;r++)for(let i=1;i<pts.length-1;i++){
+      const x=(pts[i-1][0]+pts[i][0]+pts[i+1][0])/3,y=(pts[i-1][1]+pts[i][1]+pts[i+1][1])/3;
+      if(abs(x-768)<70||GuildPaths.free(x,y,m))pts[i]=[x,y];
+    }
+    const far=[0];for(let i=1;i<pts.length;i++)far.push(far[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+    const legs=[];let from=0,at=0;
+    calls.forEach(([,,rest=0],i)=>{
+      if(!i||!rest&&i<calls.length-1)return;
+      const to=far[marks[i]],n=to-from,time=n/pace+ramp;legs.push([at,from,n,time,rest]);at+=time+rest;from=to;
+    });
+    return course={pts,far,legs,total:at};
+  }
+  const along=({pts,far},d)=>{
+    d=max(0,min(far[far.length-1],d));let a=0,b=far.length-1;while(b-a>1){const k=a+b>>1;if(far[k]<=d)a=k;else b=k}
+    const q=(d-far[a])/(far[b]-far[a]||1);return [pts[a][0]+(pts[b][0]-pts[a][0])*q,pts[a][1]+(pts[b][1]-pts[a][1])*q];
+  };
+  // Distance covered and calm at a moment of the tour.
+  function progress(c,t){
+    const leg=c.legs.filter(l=>l[0]<=t).pop()||c.legs[0],[at,from,n,time,rest]=leg,u=t-at;
+    if(u>=time)return [from+n,rest?min(1,u-time,at+time+rest-t):0];
+    return [from+(u<ramp?pace*u*u/(2*ramp):u>time-ramp?n-pace*(time-u)**2/(2*ramp):pace*(u-ramp/2)),0];
+  }
+  const families=[['swan','swan'],['duck','duckling','duckling'],['whale']];
+  function family(t,region){
+    const c=voyage();if(!c)return [];
+    const n=c.total+away,u=t+14,tour=floor(u/n),[d,calm]=progress(c,min(c.total,u%n));
+    const who=families[(tour+region)%3],gap=who[0]==='swan'?34:25;
+    return who.map((k,i)=>{
+      const s=d-i*gap*(1+.1*sin(t*.19+i*2.1)),[x,y]=along(c,s),[a]=along(c,s-7),[b]=along(c,s+7);
+      const turn=abs(b-a)>1.5?b-a:along(c,s+34)[0]-along(c,s-1)[0];
+      return {k,x,y:y+sin(t*2+i)*.8+1.6*sin(t*.37+i*2.6),facing:turn<0?-1:1,calm:s<=0?0:calm,z:i&&k==='duckling'?1.25:1.65,hidden:abs(x-768)<80};
+    });
+  }
+  function river(v,t,region,rain,night,scene){
     if(!v.covers({x:v.x,y:1013}))return;
     const level=(x,r)=>{
       const [lo,hi]=HubWorld.anchors.riverAt?.(x)||[977,1067];
       return lo+(hi-lo)*r;
     };
+    // Fish are under water, so piers and boats hide them.
     g.save();
     if(HubWorld.anchors.openWater){g.beginPath();HubWorld.anchors.openWater(g);g.clip('evenodd')}
-    const families=[['duck','duckling'],['swan','swan'],['whale','whale']];
-    const family=families[(floor(t/47)+region)%3];
-    for(let i=0;i<4;i++){
-      const p=(t-i*.73)*.27,x=463+157*sin(p);
-      puppet(v,i?family[1]:family[0],x,level(x,.54+i*.063)+sin(t*3+i)*2,cos(p)>0?1:-1,i?1:1.65,t-i);
-    }
     const school=['koi','perch','ray','seahorse','eel','puffer','salamander','carp'];
-    for(let j=0;j<3;j++)for(let i=0;i<4;i++){
-      const p=(t-i*.42+j*3.2)*.36;
-      const x=[1040,466,1100][j]+[180,139,146][j]*sin(p);
-      const y=level(x,[.67,.27,.26][j])+sin(p*7)*3+(i%2)*7;
-      const k=school[(floor(t/22)+region*3+j)%school.length];
-      puppet(v,k,x,y,cos(p)>0?1:-1,i?1:1.3,t+i*.34);
+    for(let j=0;j<3;j++){
+      const turn=t+j*11,k=school[(floor(turn/22)+region*3+j)%school.length],left=turn%22;
+      g.globalAlpha=min(1,left/1.4,(22-left)/1.4);
+      for(let i=0;i<(['koi','perch','carp'].includes(k)?3:j<2?1:0);i++){
+        const p=(t-i*.42+j*3.2)*.36;
+        const x=[992,596,1196][j]+[52,72,46][j]*sin(p);
+        const y=level(x,[.52,.56,.62][j])+sin(p*7)*3+(i%2)*7;
+        puppet(v,k,x,y,cos(p)>0?1:-1,i?1:1.3,t+i*.34);
+      }
     }
     g.restore();
+    // Birds are on the surface. Only the bridge that they come from stands over them.
+    for(const b of family(t,region).sort((a,b)=>a.y-b.y)){
+      if(b.hidden){g.save();g.beginPath();g.rect(500,900,225,260);g.rect(811,900,225,260);g.clip()}
+      puppet(v,b.k,b.x,b.y,b.facing,b.z,t,1,0,false,b.calm);
+      if(b.hidden)g.restore();
+    }
     const k=night?'snowsprite':rain?'frog':['hedgehog','slime','robot'][region];
     for(let j=0;j<2;j++){
-      const p=(t-j*.87)*1.15;
-      puppet(v,k,688+33*sin(p),906+cos(p)*10,cos(p)>0?1:-1,j?1.03:1.35,t-j,1,max(0,sin(t*6-j))*(j?6:4));
+      // Seeds from the gardener call both to one place, where they peck side by side.
+      const p=roam(t-j*1.3,71,32,10,24),near=roam(t,83,8,4,12),f=scene?.forage,age=f?t-f.at-.6-j*.5:-1;
+      const q=age>0&&age<f.time?min(1,age/1.4,(f.time-age)/1.4):0,ease=q*q*(3-2*q);
+      const x=688+p.x+(j?near.x-p.dir*17:0),y=905+p.y+(j?near.y+5:0),still=!p.moving,goal=f?f.x+(j?13:-13):x;
+      puppet(v,k,x+(goal-x)*ease,y+((f?f.y+j*3:y)-y)*ease,q>.7?(j?-1:1):p.dir,j?1.03:1.35,t-j,q>.9||still&&!q?0:1,(q>.9||still&&!q?0:1)*max(0,sin(t*6-j))*(j?6:4),(q>.9||still)&&sin(t*(q>.9?5:2.3)+j*2)>.2);
+      if(q>.2&&!j)for(let i=0;i<7;i++)pixel(f.x+sin(i*17)*12,f.y+3+cos(i*5)*4,2,2,i%2?sun:cream);
     }
-    const p=t*.69;
-    puppet(v,rain?'crab':'otter',390+25*sin(p),934,cos(p)>0?1:-1,1.4,t);
-    puppet(v,night?'moth':'dragonfly',687+sin(p*2)*38,877+cos(p*4)*8,cos(p*2)>0?1:-1,1,t);
+    // The otter waits for its share while the fisher stands on the bank.
+    const p=t*.69,w=scene?.treat,age=w?t-w.at:99,q=w&&age<w.time?min(1,age/.8,(w.time-age)/1.2):0,own=roam(t,19,16,2,15),here=shore[0]+own.x;
+    puppet(v,rain?'crab':'otter',here+(shore[0]-8-here)*q,shore[1],q>.4?-1:own.dir,1.4,t,q>.9||!own.moving&&!q?0:1,q>.9&&age>1.6&&age<2.3?6*sin((age-1.6)*4.5):0,q>.9&&age>2.4&&sin(t*7)>0);
+    if(night||rain)puppet(v,night?'moth':'dragonfly',687+sin(p*2)*38,877+cos(p*4)*8,cos(p*2)>0?1:-1,1,t);
   }
+  const shore=[372,948]; // open bank between the pier and the hay
   function draw(ctx,v,t,theme,scene){
     g=ctx;
     const region=theme==='cave'?1:theme==='lab'?2:0;
@@ -317,15 +401,16 @@ globalThis.GuildFauna=(()=>{
       clearing(v,t,0,region,night,rain,t-scene?.feed);
       clearing(v,t,1,region,night,rain,t-scene?.play);
     }
-    flock(v,t,region,night);river(v,t,region,rain,night);
+    flock(v,t,region,night);river(v,t,region,rain,night,scene);
     const guest=scene?.guest;
     if(guest){
       const {k,x,y,at}=guest,age=t-at;
       if(age>14){scene.guest=null;return}
       const u=age*.95;
-      const dx=sin(u)*(land[k]?33:67),dy=wings[k]?sin(t*3)*9:cos(u*2)*4;
+      const free=land[k]&&roam(age+3,floor(at)%997,groups[2].includes(k)?16:36,groups[2].includes(k)?2:9,34);
+      const dx=free?free.x:sin(u)*(wings[k]?67:46),dy=free?free.y:wings[k]?sin(t*3)*9:cos(u*2)*4;
       const z=land[k]?1.95:2.1;
-      const facing=cos(u)>0?1:-1;
+      const facing=free?free.dir:cos(u)>0?1:-1;
       const xx=x+dx,yy=y+dy;
       if(!v.covers({x:xx,y:yy}))return;
       g.save();g.globalAlpha=min(1,14-age);
@@ -334,8 +419,8 @@ globalThis.GuildFauna=(()=>{
         pixel(px-2,py,5,1,sun);pixel(px,py-2,1,5,cream);
       }
       // A swimmer invited to the river passes under piers and boats like the others.
-      if(groups[2].includes(k)&&HubWorld.anchors.openWater){g.beginPath();HubWorld.anchors.openWater(g);g.clip('evenodd')}
-      puppet(v,k,xx,yy,facing,z,t,1,3*abs(sin(t*6)));
+      if(water[k]&&HubWorld.anchors.openWater){g.beginPath();HubWorld.anchors.openWater(g);g.clip('evenodd')}
+      puppet(v,k,xx,yy,facing,z,t,free&&!free.moving?0:1,free&&!free.moving?0:3*abs(sin(t*6)),free&&!free.moving&&sin(t*3)>0);
       g.restore();
     }
 
@@ -374,8 +459,8 @@ globalThis.GuildFauna=(()=>{
     return Hall.regions[['guild','cave','lab'][games.findIndex(a=>a.flat().includes(k))]];
   }
   function habitat(k){
-    if(land[k]&&groups[2].includes(k))return [390,934];
-    return water[k]?[505,1026]:wings[k]?[1196,150]:[340,204];
+    if(land[k]&&groups[2].includes(k))return shore.slice();
+    return water[k]?[636,1030]:wings[k]?[1196,150]:[340,204];
   }
   function portrait(ctx,k,t){
     g=ctx;
@@ -385,5 +470,5 @@ globalThis.GuildFauna=(()=>{
     const size=['moth','butterfly','sprite','firefly','bee'].includes(k)?4:['stag','phoenix','wyvern','drake','swan','duckling'].includes(k)?2:high?2:3;
     puppet({covers:()=>true},k,k==='phoenix'?63:51,height,1,size,t,.78,land[k]?abs(sin(t*6.5)):0);
   }
-  return {draw,species:groups.flat(),groups,names,portrait,hint,habitat};
+  return {draw,family,shore,species:groups.flat(),groups,names,portrait,hint,habitat};
 })();

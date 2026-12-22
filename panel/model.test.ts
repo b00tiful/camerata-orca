@@ -41,3 +41,29 @@ test('A large team stays separated even with identical jobs',()=>{
 test('Unrecognized state is never interpreted as success',()=>{
   assert.equal(api.normalize([{title:'x'}])[0].state,'unknown')
 })
+
+test('Everyone has a companion, unless the person chose none',()=>{
+  for(const room of api.demoRooms())for(const a of api.roster(room,{}))assert.ok(a.charm>0,a.alias)
+  const room=api.demoRooms()[1],kinds=new Set(api.roster(room,{}).map((a:any)=>a.charm))
+  assert.ok(kinds.size>3)
+  const id=api.hash(room.agents[0].id)
+  assert.equal(api.roster(room,{people:{[id]:{charm:0}}})[0].charm,0)
+})
+
+test('A chosen workplace holds, the trade stays and nobody shares a place',()=>{
+  const room=api.demoRooms()[2],key=(i:number)=>api.hash(room.agents[i].id)
+  const before=api.roster(room,{}),after=api.roster(room,{people:{[key(0)]:{place:14},[key(1)]:{place:8},[key(2)]:{place:14},[key(3)]:{place:99}}})
+  assert.equal(after[0].slot,14);assert.equal(after[1].slot,8);assert.equal(after[3].place,null)
+  assert.deepEqual(after.map((a:any)=>a.job),before.map((a:any)=>a.job))
+  assert.equal(new Set(after.map((a:any)=>a.slot)).size,after.length)
+  room.agents[0].state='done'
+  assert.equal(api.roster(room,{people:{[key(0)]:{place:14}}})[0].slot,14)
+  const lead=after.find((a:any)=>a.role==='lead')
+  assert.equal(api.roster(room,{people:{[lead.key]:{place:3}}}).find((a:any)=>a.id===lead.id).slot,18)
+})
+
+test('Provider ids become model names, anything else stays as sent',()=>{
+  const names={'claude-opus-5-6':'Opus 5.6','claude-opus-5-6[1m]':'Opus 5.6','claude-haiku-5-5-20261001':'Haiku 5.5','gpt-6.3-astra':'GPT-6.3 Astra','gpt-6':'GPT-6','Opus 5.6':'Opus 5.6','my/model':'my/model','':''}
+  for(const [id,name] of Object.entries(names))assert.equal(api.modelName(id),name)
+  assert.equal(api.normalize([{sessionId:'a',model:'claude-opus-5-6',effort:'max'}])[0].model,'Opus 5.6')
+})

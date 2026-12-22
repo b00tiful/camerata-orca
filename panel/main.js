@@ -19,10 +19,13 @@
     db.demos.unshift(fresh);db.demo=fresh.id;
     if(db.speed===12&&!matchMedia('(prefers-reduced-motion: reduce)').matches)db.speed=24;
   }
-  if(db.edition!==4&&db.demos){
+  if(!(db.edition>=4)&&db.demos){
     for(const r of db.demos)if(['caravel','autumn3','vault','meridian'].includes(r.id))Hall.equip(r);
   }
-  db.edition=4;
+  // Before 0.6 three agents of four had no companion, and saving the wardrobe wrote that down.
+  if(!(db.edition>=5))for(const c of Object.values(db.config))for(const [key,p] of Object.entries(c.people||{}))
+    if(p.charm===0&&key%4)delete p.charm;
+  db.edition=5;
   db.demos??=Hall.demoRooms();
   db.speed??=matchMedia('(prefers-reduced-motion: reduce)').matches?0:24;
   db.talk??=true;
@@ -34,6 +37,7 @@
   const log=new HubLog.Journal();
   const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2);
   let quotes=false;
+  GuildPaths.shuffle(Date.now()%4e9);
   function selectRoom(){
     if(bridge.type!=='window')return;
     const id=isDemo()?'':room()?.id||'';
@@ -140,7 +144,7 @@
   }
   function paintMap(){
     lastMini=-1;
-    landmarks();
+    landmarks();placeSeats();
     sky.paint(backdrop,map,view,t);
     $('buttons').classList.toggle('far',view.scale<.78);
     $('buttons').classList.toggle('compact',view.scale<1.4);
@@ -167,14 +171,17 @@
     el.style.transform='translate('+Math.round(u)+'px,'+Math.round(v)+'px) translate(-50%,-100%)';
   }
   const spots=[
+    ['board',662,433,33,'Рассмотреть доску команды'],
     ['gust',768,366,47,'Впустить листья'],
     ['spin',768,150,32,'Раскрутить планеты'],
     ['fire',155,424,22,'Раздуть огонь'],
-    ['cat',1326,615,19,'Погладить кота'],
+    ['cat',1401,410,19,'Погладить кота'],
     ['feed',340,200,41,'Оставить ягоды'],['play',1196,200,41,'Оставить ягоды']
   ].map(([key,x,y,r,title])=>{
     const el=node('button','hotspot');
+    if(key==='board')el.onpointerenter=el.onpointerleave=e=>{scene.boardHot=e?.type==='pointerenter';draw()};
     el.onclick=()=>{
+      if(key==='board')return openPlan();
       if(!db.speed){$('sceneNote').textContent=tr('Выбери частоту анимации');$('sceneNote').hidden=false;return}
       scene[key]=t;audio.accent(key);draw();
     };
@@ -184,7 +191,7 @@
     for(const spot of spots){
       const {el,title}=spot;
       // Only the guild has bellows. The other themes use the fireplace itself.
-      const [x,y,r]=spot.key==='fire'&&theme!=='guild'?[211,366,26]:[spot.x,spot.y,spot.r];
+      const [x,y,r]=spot.key==='fire'&&theme!=='guild'?[211,366,26]:spot.key==='cat'?[...HubWorld.anchors.archive.cat,19]:[spot.x,spot.y,spot.r];
       const [u,v]=view.toScreen(x,y);
       el.hidden=u<0||v<0||u>view.w||v>view.h||view.zoom<.55;
       el.title=tr(title);el.setAttribute('aria-label',el.title);
@@ -195,6 +202,66 @@
     }
   }
   const roundPx=Math.round;
+  // Choosing a workplace: the whole hub opens, a place lights up under the pointer and a
+  // click settles the agent there. Escape, another project or a new page end the choice.
+  let pick=null;
+  const seats=HubWorld.spots.map(([x,y],i)=>{
+    const el=node('button','seat'),label=node('span');
+    el.type='button';el.hidden=true;el.append(label);
+    el.onpointerenter=el.onfocus=()=>{if(pick&&pick.spot!==i){pick.spot=i;draw()}};
+    el.onpointerleave=el.onblur=()=>{if(pick?.spot===i){pick.spot=-1;draw()}};
+    el.onclick=()=>settleAt(i);
+    stage.append(el);return {el,label,x,y};
+  });
+  function placeName(i){
+    const area=k=>currentArea({x:seats[k].x,y:seats[k].y}),same=seats.map((_,k)=>k).filter(k=>area(k)===area(i));
+    return tr(areaNames()[area(i)])+(same.length>1?' · '+tr('место')+' '+(same.indexOf(i)+1):'');
+  }
+  function placeSeats(){
+    for(const {el,x,y} of seats){
+      const [u,v]=view.toScreen(x,y-22);
+      el.hidden=!pick||u<0||v<0||u>view.w||v>view.h;
+      if(el.hidden)continue;
+      el.style.width=Math.max(30,96*view.scale)+'px';el.style.height=Math.max(30,82*view.scale)+'px';
+      el.style.transform='translate('+roundPx(u)+'px,'+roundPx(v)+'px) translate(-50%,-50%)';
+    }
+  }
+  function labelSeats(){
+    const hero=actors.find(a=>a.id===pick.id);
+    $('pickerText').textContent=hero.alias+': '+tr('выбери место на карте');
+    seats.forEach(({el,label},i)=>{
+      const guest=actors.find(a=>!a.pinned&&a.slot===i);
+      label.textContent=placeName(i)+'\n'+(guest===hero?tr('Текущее место'):guest?tr('Сейчас здесь')+': '+guest.alias:tr('Свободно'));
+      el.setAttribute('aria-label',label.textContent.replace('\n','. '));
+    });
+  }
+  function stopPick(){
+    if(!pick)return;
+    pick=null;$('picker').hidden=true;stage.classList.remove('picking');placeSeats();
+  }
+  function choosePlace(id){
+    const a=team.find(a=>a.id===id);
+    if(!a||a.pinned)return;
+    if(page!==a.page){page=a.page;actors=[];render()}
+    pick={key:fullId(),id,spot:-1};focus=id;
+    $('sceneNote').hidden=true;$('picker').hidden=false;stage.classList.add('picking');
+    labelSeats();navigate(map.width/2,map.height/2,0);
+    if(innerWidth<=800)stage.scrollIntoView({block:'nearest'});
+  }
+  function settleAt(i){
+    const a=pick&&team.find(a=>a.id===pick.id);
+    if(!a)return stopPick();
+    const people=config().people;
+    // One place, one owner: whoever was assigned here before returns to the automatic choice.
+    for(const b of team)if(b!==a&&b.page===a.page&&b.place===i&&people[b.key])delete people[b.key].place;
+    (people[a.key]??={}).place=i;
+    stopPick();save();render();
+    const hero=actors.find(b=>b.id===a.id);
+    if(hero){hero.called=t;tick()}
+    navigate(seats[i].x,seats[i].y-28,1);
+  }
+  $('pickerStop').onclick=()=>{stopPick();draw()};
+  document.addEventListener('keydown',e=>{if(pick&&e.key==='Escape'){stopPick();draw()}});
   function extras(){
     const w=scene.waiter,waiter=$('porter');
     waiter.hidden=!view.covers(w);
@@ -246,6 +313,66 @@
     const parts=[a.model||tr('Модель —'),a.effort?tr('Усилие ')+a.effort:tr('Усилие —')];
     return parts.join('  ·  ');
   }
+  // The board from the command stage, large. Everything on it is the current team.
+  const plan=$('plan');
+  let cards=[],traced=null;
+  function note(a){
+    const el=node('button','note'),text=node('div');el.type='button';
+    const pic=node('canvas');pic.width=56;pic.height=60;pic.getContext('2d').drawImage(avatar(a),0,0);
+    el.style.setProperty?.('--tone',GuildCurios.tint[a.state]);
+    text.append(node('strong','',(a.role==='lead'?'♛ ':a.role==='aide'?'✦ ':'')+a.alias),node('small','',' · '+HubLog.elapsed(a)),node('p','',a.title||tr('Без названия задачи')));
+    el.append(pic,text);
+    el.title=[a.alias,tr(roles[a.role]||Hall.jobs[a.job]),tr(Hall.statuses[a.state]),updateModel(a)].join(' · ');
+    el.onpointerenter=el.onfocus=()=>{traced=a.id;cords()};
+    el.onpointerleave=el.onblur=()=>{traced=null;cords()};
+    el.onclick=()=>{plan.close();locate(a)};
+    cards.push({a,el});return el;
+  }
+  function cords(){
+    const canvas=$('cords'),box=$('planBody').getBoundingClientRect(),ctx=canvas.getContext('2d'),ratio=globalThis.devicePixelRatio||1;
+    canvas.width=Math.round(box.width*ratio);canvas.height=Math.round(box.height*ratio);
+    ctx.setTransform(ratio,0,0,ratio,-5*ratio,-5*ratio);ctx.lineCap='round';
+    $('planBody').classList.toggle('traced',!!traced);
+    for(const {a,el} of cards){
+      const giver=a.parentId&&cards.find(c=>c.a.id===a.parentId);
+      el.classList.toggle('on',a.id===traced||a.parentId===traced||cards.some(c=>c.a.id===traced&&c.a.parentId===a.id));
+      el.classList.toggle('tied',!!giver);
+      if(!giver)continue;
+      const p=giver.el.getBoundingClientRect(),q=el.getBoundingClientRect(),hot=traced===a.id||traced===giver.a.id;
+      const x=p.left-box.left+p.width/2,y=p.top-box.top+p.height+2,u=q.left-box.left+q.width-12,v=q.top-box.top;
+      ctx.globalAlpha=traced&&!hot?.12:hot?1:.62;ctx.lineWidth=hot?2.6:1.6;ctx.strokeStyle=giver.a.role==='aide'?'#1f98a6':'#cf3b46';
+      ctx.beginPath();ctx.moveTo(x,y);ctx.bezierCurveTo(x,y+42,u,v-46,u,v);ctx.stroke();
+      ctx.fillStyle='#fff2c4';ctx.beginPath();ctx.arc(x,y,3.4,0,7);ctx.fill();ctx.stroke();
+    }
+    ctx.globalAlpha=1;
+  }
+  function fillPlan(){
+    cards=[];traced=null;plan.dataset.region=theme;
+    $('chiefs').replaceChildren(...team.filter(a=>a.pinned).map(note));
+    $('lanes').replaceChildren(...[['working','В работе'],['waiting','Ждут тебя'],['done','Отдых']].map(([key,name])=>{
+      const lane=node('div','lane'),list=team.filter(a=>!a.pinned&&(HubLog.group(a.state)===key||key==='done'&&a.state==='unknown'));
+      lane.append(node('h3','',tr(name)+' · '+list.length),...list.map(note));
+      if(!list.length)lane.append(node('small','',tr('Пусто')));
+      if(key==='working')$('lanes').classList.toggle('full',list.length>6);
+      return lane;
+    }));
+    const oldest=test=>team.filter(test).sort((a,b)=>a.since-b.since)[0],say=a=>a.alias+' · '+HubLog.elapsed(a),count=new Map();
+    for(const a of team)if(a.model)count.set(a.model,(count.get(a.model)||0)+1);
+    const busy=oldest(a=>a.state==='working'),calls=oldest(a=>HubLog.group(a.state)==='waiting'),branches=new Set(team.map(a=>a.branch).filter(Boolean)),last=events[0];
+    const rows=[[tr('Дольше всех в работе'),busy?say(busy):'—'],[tr('Дольше всех ждёт тебя'),calls?say(calls):tr('Никто не ждёт')],
+      [tr('Модели'),[...count].sort((a,b)=>b[1]-a[1]).slice(0,4).map(([m,n])=>m+' ×'+n).join(', ')||'—']];
+    if(branches.size)rows.push([tr('Ветки'),[...branches].slice(0,4).join(', ')+(branches.size>4?' +'+(branches.size-4):'')]);
+    if(last)rows.push([tr('Последнее событие'),(team.find(a=>a.id===last.id)?.alias||GuildText.name(last.name))+' · '+tr(last.text)]);
+    $('insights').replaceChildren(...rows.map(([name,value])=>{const li=node('li');li.append(node('b','',name),node('span','',value));return li}));
+    cords();
+  }
+  function openPlan(){
+    const hand=[scene.lead,scene.aide].find(a=>a?.state==='working');
+    if(hand&&db.speed)GuildPaths.gait(hand).summon=t;
+    audio.accent('spin');plan.showModal();fillPlan();
+  }
+  plan.onclose=()=>{cards=[];traced=null};
+  window.addEventListener('resize',()=>{if(plan.open)cords()});
   const roles={lead:'Оркестратор',aide:'Советник'};
   const portraits=new Map();
   function avatar(a){
@@ -271,13 +398,14 @@
       if(b.hidden)continue;
       const [x,y]=view.toScreen(a.x,a.y);
       if(x!==a.px||y!==a.py||a.scale!==view.scale){
-        b.style.left=Math.round(x)+'px';b.style.top=Math.round(y+(a.pinned?28:a.slot===8?15:4)*view.scale)+'px';
+        b.style.left=Math.round(x)+'px';b.style.top=Math.round(y+(a.pinned&&!a.away?28:a.slot===8?15:4)*view.scale)+'px';
         b.style.width=Math.max(38,(a.pinned?59:46)*view.scale)+'px';
         b.style.height=Math.max(40,(a.pinned?91:65)*view.scale)+'px';
         a.px=x;a.py=y;a.scale=view.scale;
       }
     }
     scene.sky=sky;
+    scene.pick=pick&&{spot:pick.spot,agent:actors.find(a=>a.id===pick.id)};
     Atelier.draw(frame,actors,t,theme,view,focus,scene);
     extras();
     if(lastMini<0||t-lastMini>=.25){drawMini();lastMini=t}
@@ -385,7 +513,8 @@
     const now=performance.now(),dt=last?Math.min((now-last)/1000,.2):0;
     last=now;
     if(db.speed)t+=dt;
-    for(const a of actors)Atelier.advance(a,t,dt,!db.speed||force);
+    const crowd=[...actors,...scene.folk?.people||[],scene.waiter];
+    for(const a of actors)Atelier.advance(a,t,dt,!db.speed||force,crowd);
     if(following&&!flight){
       const target=actors.find(a=>a.id===following);
       if(target){view.center(target.x,target.y-28);paintMap()}
@@ -601,12 +730,14 @@
     scene.observe(team,actors,demo,t);
     for(const a of actors){
       const prev=old.find(b=>b.id===a.id);
-      if(prev&&prev.role===a.role)Object.assign(a,{x:prev.x,y:prev.y,dest:prev.dest,path:prev.path,walking:prev.walking});
+      if(prev&&prev.role===a.role)Object.assign(a,{x:prev.x,y:prev.y,dest:prev.dest,path:prev.path,walking:prev.walking,called:prev.called,gait:prev.gait});
       else if(old.length&&db.speed&&!a.pinned)Object.assign(a,{x:768,y:794});
       mark(a);
     }
     $('roomInfo').textContent=GuildText.lang==='en'?'On map '+actors.length+' of '+n:'На карте '+actors.length+' из '+n;
     list();showHistory();
+    if(plan.open){if(changed)plan.close();else fillPlan()}
+    if(pick){if(pick.key===key&&actors.some(a=>a.id===pick.id&&!a.pinned))labelSeats();else stopPick()}
     if(edit){
       const updated=r?.agents.find(a=>a.id===edit.id);
       if(!updated)$('editor').close();
@@ -680,14 +811,30 @@
     $("taskLabel").hidden=!isDemo();$("taskName").value=a.title||""; $("task").textContent=isDemo()?"":a.agent+(a.title?" · "+a.title:"");
     fill($('job'),Hall.jobs,a.job);
     edit.charm=a.charm;fill($('charm'),Hall.charms,a.charm);
+    edit.place=a.place;edit.slot=a.slot;edit.pinned=a.pinned;showPost();
     $('statusLabel').hidden=!isDemo();$('remove').hidden=!isDemo();
     $('realStatus').textContent=isDemo()?'':tr(Hall.statuses[a.state]);
     fill($('state'),Hall.statuses,a.state);
     mirror();$('editor').showModal();clearTimeout(timer);
   }
+  // Two command seats belong to roles. Everybody else can take any place on the map.
+  function showPost(){
+    const duty=$('duty').value,desk=duty==='lead'||duty==='aide'||!duty&&edit.pinned;
+    $('assign').disabled=!!desk;
+    $('assign').title=desk?tr('Оркестратор и советник работают за командным столом. Чтобы выбрать другое место, смени роль на «Исполнитель».'):'';
+    $('release').hidden=!!desk||edit.place==null;
+    $('post').textContent=tr('Рабочее место')+': '+(desk?tr('Командный стол'):edit.pinned||edit.place==null&&edit.released?tr('Авто'):placeName(edit.slot)+(edit.place==null?' · '+tr('Авто'):''));
+  }
+  $('duty').onchange=showPost;
+  $('release').onclick=()=>{edit.place=null;edit.released=true;showPost()};
+  $('assign').onclick=()=>{
+    if(!edit||$('profile').reportValidity?.()===false)return;
+    const id=edit.id;
+    apply();choosePlace(id);
+  };
   $('charm').onchange=()=>{edit.charm=+$('charm').value;mirror()};
   $('random').onclick=()=>{
-    edit.look=Hall.generate(newId());edit.charm=Hall.hash(newId())%Hall.charms.length;
+    edit.look=Hall.generate(newId());edit.charm=1+Hall.hash(newId())%(Hall.charms.length-1);
     $('charm').value=String(edit.charm);mirror();
   };
   $('look').oninput=e=>{
@@ -695,16 +842,17 @@
     if(!look){e.target.setCustomValidity(tr('Выбери допустимый шестизначный код'));return}
     edit.look=look;mirror();
   };
-  $('profile').onsubmit=e=>{
-    e.preventDefault();if(!edit||edit.key!==fullId())return;
+  $('profile').onsubmit=e=>{e.preventDefault();apply()};
+  function apply(){
+    if(!edit||edit.key!==fullId())return;
     const a=room().agents.find(p=>p.id===edit.id);if(!a)return;
     if(isDemo()){if(a.state!==$("state").value)a.stateStartedAt=Date.now();a.state=$("state").value;if(edit.title!==$("taskName").value.trim()){a.title=$("taskName").value.trim();a.customTitle=true}}
     const role=$('duty').value,model=$('model').value.trim(),effort=$('effort').value.trim();
     if(isDemo())Object.assign(a,{model,effort});
     if(role==='lead'||role==='aide')for(const other of Object.values(config().people))if(other.role===role)other.role='crew';
-    config().people[edit.saveKey]={role,model,effort,alias:edit.alias===$('nickname').value.trim()?config().people[edit.saveKey]?.alias:$('nickname').value.trim(),code:Hall.encode(edit.look),charm:edit.charm,job:+$('job').value};
+    config().people[edit.saveKey]={role,model,effort,alias:edit.alias===$('nickname').value.trim()?config().people[edit.saveKey]?.alias:$('nickname').value.trim(),code:Hall.encode(edit.look),charm:edit.charm,job:+$('job').value,...(edit.place!=null&&{place:edit.place})};
     $('editor').close();edit=null;save();render();
-  };
+  }
   $('remove').onclick=()=>{
     if(!isDemo()||!edit)return;
     const r=room();r.agents=r.agents.filter(a=>a.id!==edit.id);
@@ -746,10 +894,8 @@
       if(!a.code)continue;
       const key=Hall.roomKey('live',r.id), person=String(Hall.hash(a.id));
       const settings=db.config[key]??={people:{}};
-      if(!settings.people[person]){
-        settings.people[person]={code:a.code};
-        changed=true;
-      }
+      const saved=settings.people[person]??={};
+      if(!saved.code){saved.code=a.code;changed=true}
     }
     if(changed)save();
     if(bridge.type==='window'&&live.length&&!live.some(r=>r.id===db.live)){

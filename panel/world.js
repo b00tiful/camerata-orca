@@ -21,7 +21,7 @@ globalThis.HubWorld=(()=>{
 
   // ── Painter ────────────────────────────────────────────────────────────
   const W=width,H=height,{round,floor,min,max,abs,sin,cos,sqrt,PI,hypot,imul}=Math;
-  let px,em,sun,E=0,seed=98,lamps=[],ambient=[],log=null,T,kept=null,wade=null,raft=null,tag=0,leaf=null,under=null,used=null,crowns=[]; // wade: solid pixels above the river
+  let px,em,sun,E=0,seed=98,lamps=[],ambient=[],log=null,T,kept=null,wade=null,raft=null,tag=0,leaf=null,under=null,used=null,crowns=[],deep=null,base=null,foot=0,reach=0,pads=[]; // wade: solid pixels above the river
   const SKY=213,FAR=214,WET=2; // tags in the glow map: open sky, distant land, paving that shines in the rain
   const inks=new Map();
   function ink(c){
@@ -35,6 +35,8 @@ globalThis.HubWorld=(()=>{
   }
   const rnd=n=>{seed=seed*16807%2147483647;return floor(seed*n/2147483647)};
   const pick=a=>a[rnd(a.length)];
+  // Paints something new without moving the dice for everything painted after it.
+  function apart(rolls,fn){const at=seed;fn();seed=at;while(rolls-->0)rnd(1)}
   const clamp=(v,a,b)=>v<a?a:v>b?b:v;
   function h2(x,y,s=0){
     let n=imul(x,374761393)+imul(y,668265263)+imul(s,982451653)|0;
@@ -52,6 +54,7 @@ globalThis.HubWorld=(()=>{
     if(l>=r||t>=b)return;
     const k=ink(c);
     if(leaf){if(tag)claim(l,t,r,b);else if(k.a===255)hide(l,t,r,b)}
+    if(deep&&k.a===255)stand(l,t,r,b);
     if(raft&&k.a===255)for(let j=max(t,bandTop);j<min(b,bandLow);j++)raft.fill(1,(j-bandTop)*W+l,(j-bandTop)*W+r);
     for(let j=t;j<b;j++){
       let i=j*W+l;const e=j*W+r;
@@ -75,6 +78,15 @@ globalThis.HubWorld=(()=>{
   function hide(l,t,r,b){ // something solid stands in front of a crown
     for(let j=t;j<b;j++)if(used[j])for(let i=j*W+l,e=j*W+r;i<e;i++)if(leaf[i])leaf[i]|=0x8000;
   }
+  // Remembers the ground line of every object, and the strip where it touches the floor.
+  function stand(l,t,r,b){
+    for(let j=t;j<b;j++){
+      deep.fill(foot,j*W+l,j*W+r);
+      if(!foot)base.fill(0,j*W+l,j*W+r); // a floor laid over it
+      else if(j>=foot-reach&&j<=foot+3)base.fill(1,j*W+l,j*W+r);
+    }
+  }
+  function solid(y,d,fn){const old=[foot,reach];[foot,reach]=[max(0,round(y)),d];fn();[foot,reach]=old}
   // x, y is the foot of the plant; power 1 is a tall tree in the open.
   function living(x,y,power,fn){
     if(log||!leaf||tag)return fn();
@@ -399,10 +411,15 @@ globalThis.HubWorld=(()=>{
   let count=null;
   function put(kind,x,y,v=0,...more){
     if(count)count(kind,x,y,v);
-    P[kind](x,y,v,...more);
+    if(kind==='lily')pads.push([x,y]);
+    if(!count)(anchors.sites[kind]||=[]).push([round(x),round(y),v]);
+    solid(open.has(kind)||flat.has(kind)?0:y,kind==='bookend'?more[0]:girth[kind]||10,()=>P[kind](x,y,v,...more));
   }
   // Rows of [kind,x,y,variant,...] are painted back to front, floor pieces first.
   const flat=new Set(['starfloor','braid','lawn','mat','rug','pad','pool','rails','dais','pavilion','lily']);
+  // Walked over or hung on a wall. Everything else is solid for its lowest 10 px, or more if it is deep.
+  const open=new Set(['dock','deck','banner','valance','curtain','web','herbs','chart','dome','moonphase']);
+  const girth={greenhouse:44,tent:26,forge:16,worktop:16,counter:14,readdesk:14,sofa:14,settee:14,mossbed:14,cart:16,tallcase:14,stacks:16,well:14,fire:14};
   const depth=r=>r[2]-(flat.has(r[0])?W:0);
   function scene(rows){rows.slice().sort((a,b)=>depth(a)-depth(b)).forEach(r=>put(...r))}
 
@@ -804,6 +821,14 @@ globalThis.HubWorld=(()=>{
       if(v===3)lit(170,()=>{box(x-22,y-45,45,28,R.blue[1]);for(let i=0;i<9;i++)box(x-18+i*4,y-22-(i*7%16),3,(i*7%16)+2,R.ice[3+(i&1)]);box(x-19,y-42,17,1,R.ice[4])});
       box(x-32,y-55,65,6,p[0]);box(x-31,y-54,63,3,p[4]);
     },
+    mindboard(x,y,v){ // beside the command desk; the surface stays empty, curios.js draws the team on it
+      apart([18,30,0][v],()=>{
+        const p=T.frame;for(const a of [-33,27]){box(x+a,y-16,6,17,p[0]);box(x+a+1,y-16,3,16,p[3])}cast(x-38,y,76,6);
+        box(x-41,y-64,82,52,p[0]);box(x-40,y-63,80,50,p[3]);box(x-40,y-63,80,1,p[5]);box(x-37,y-60,74,46,p[1]);box(x-36,y-59,72,44,[R.cream[4],R.blue[0],R.blue[1]][v]);
+        box(x-45,y-70,90,7,p[0]);box(x-44,y-69,88,4,p[4]);box(x-44,y-69,88,1,p[5]);diamond(x,y-67,5,3,T.trim[4]);diamond(x,y-67,2,1,paper);
+        box(x-26,y-13,52,4,p[0]);box(x-25,y-13,50,2,p[4]);[R.crimson,R.teal,R.amber].forEach((c,i)=>box(x-20+i*9,y-15,6,2,c[4]));box(x+12,y-16,9,3,R.cream[3]);
+      });
+    },
     chart(x,y,v){ // hung art, y is the lower edge
       const p=T.trim;
       if(v===4||v===5){box(x-26,y-52,52,3,R.walnut[4]);for(let j=0;j<44;j++)box(x-23,y-49+j,46,1,[R.crimson,R.blue][v-4][j%22<1?1:2]);box(x-21,y-47,42,1,gilt);box(x-21,y-8,42,1,gilt);for(let i=-22;i<23;i+=4)box(x+i,y-5,2,4,gilt);
@@ -1083,12 +1108,17 @@ globalThis.HubWorld=(()=>{
     // Riverside terrace with a low table. y is the front edge above the water.
     // The great growth on the southern bank.
     grove(x,y,v){
-      if(v===0){ // old willow: the hanging strands belong to the wind
-        shade(x,y,46,10);trunk(x,y,19,58,R.bark,-9);line(x-5,y-44,x-38,y-76,R.bark[2],7);line(x-4,y-48,x+34,y-80,R.bark[2],7);line(x-8,y-50,x-10,y-92,R.bark[3],5);
-        for(let i=0;i<5;i++)clump(x-12+i*6,y-1,5,2.4,R.green);
-        living(x,y,1.1,()=>crown(x-2,y-84,[[-46,10,17],[46,8,18],[-24,-8,22],[24,-10,22],[0,-16,22],[0,8,20]],R.olive,7));
-        for(let i=0;i<15;i++){const a=-60+i*8.6;anchors.sway.push(['willow',round(x-2+a),round(y-74+abs(a)*.16),30+round(h2(i,3,5)*26),round(h2(i,4,5)*628)/100,i%3])}
-      }
+      if(v===0)apart(534,()=>{ // weeping willow: braids of leaves fall from the crown, open in front of the trunk
+        shade(x+4,y,44,9);trunk(x,y,15,62,R.bark,-6);line(x-4,y-46,x-26,y-74,R.bark[2],5);line(x-4,y-48,x+24,y-76,R.bark[1],5);line(x-6,y-54,x-7,y-86,R.bark[2],4);
+        for(let i=0;i<5;i++)clump(x-11+i*6,y-1,4,2.4,R.green);
+        // One braid: leaf tufts that shrink and darken towards the tip.
+        const braid=(a,b,n,l)=>{const q=h2(a,b,31)*6.28;for(let j=0;j<n;j+=3){const e=j/n;clump(x+a+sin(q+j*.11)*1.5,y+b+j,e<.7?3:2,l-e*1.5,R.olive);if(j%9===3&&e<.8&&l>2.2)dot(x+a+sin(q+j*.11)*1.5-1,y+b+j-1,R.olive[5])}};
+        living(x,y,.8,()=>{
+          for(let a=-34;a<=44;a+=6){const u=(a-4)/44;braid(a,-72+u*u*12,(26+22*u*u)*(.85+h2(a,1,30)*.3),1.35)}
+          crown(x+3,y-82,[[-25,9,13],[27,9,14],[-13,-4,17],[15,-5,17],[1,-13,17],[1,6,15]],R.olive,5);
+          for(let a=-38;a<=46;a+=5){const u=(a-4)/44,n=abs(a+3)<13?9+abs(a+3)*.8:(24+20*u*u)*(.8+h2(a,2,30)*.4);braid(a,-76+u*u*17,n,3-u*.7)}
+        });
+      });
       if(v===1){ // shelf fungi with pools of light
         shade(x,y,44,9);for(let j=0;j<92;j++){const b=13-j*.05+(j<9?(9-j)*.9:0);box(x-b-1,y-j,2*b+3,1,R.cream[0]);box(x-b,y-j,2*b+1,1,R.cream[1]);box(x-b,y-j,b,1,R.cream[2]);if(j%5===0)box(x-b+3,y-j,4,1,R.cream[3])}
         [[-24,30,28,R.ice],[26,50,26,R.pink],[-18,70,24,R.violet],[4,92,40,R.pink]].forEach(([a,b,n,p])=>lit(170,()=>{for(let j=0;j<n*.55;j++){const w=n*sqrt(1-(j/(n*.57))**2);box(x+a-w-1,y-b-j,2*w+3,1,p[0]);box(x+a-w,y-b-j,2*w+1,1,p[j<2?1:j<n*.3?2:3]);box(x+a-w*.7,y-b-j,w*.7,1,p[4])}for(let i=0;i<5;i++)oval(x+a-n*.6+i*n*.3,y-b-n*(.16+.12*(i%2)),3,2,p[5]);for(let i=-n+4;i<n-3;i+=5)box(x+a+i,y-b+1,1,3+abs(i)%4,p[5])}));
@@ -1472,7 +1502,7 @@ globalThis.HubWorld=(()=>{
       if(v===2)for(const a of [-148,-54,58,150]){skin(x+a-9,F+3,18,4,R.panel,a);for(let i=0;i<4;i++){clump(x+a-7+i*5,F+3,4,3,i&1?R.teal:R.green);for(let j=0;j<8+h2(i,a,2)*12;j+=2)box(x+a-7+i*5+(j&2?1:0),F+6+j,2,2,(i&1?R.teal:R.green)[3])}}
       if(v===0){ball(x-100,F-19,6,6,R.teal,.3);hoop(x-100,F-19,8,7,R.gold[3]);box(x-103,F-13,7,2,R.gold[2])}
       lamp(x,y-94,130,.85,[[.75,.6,1],[.8,.45,1],[.4,.8,1]][v]);lamp(x,y+46,140,.4,[[.9,.68,.8],[.75,.45,1],[.45,.8,1]][v]);
-      for(const a of [-104,-56,54,101,148])anchors.archive.shelves.push([x+a,y-24]);for(const a of [-148,101,148])anchors.archive.shelves.push([x+a,y-68]);
+      for(const a of [-104,-56,54,101,148])anchors.archive.shelves.push([x+a,y-24]);for(const a of [-104,-60,58,101])anchors.archive.stops.push([x+a,y+16,x+a,y-24]);for(const a of [-148,101,148])anchors.archive.shelves.push([x+a,y-68]);
     },
     // Freestanding case, twice as high as its reader. side 1 shows its left flank, -1 its right.
     tallcase(x,y,v,side=1,w=46,h=98){
@@ -1481,7 +1511,7 @@ globalThis.HubWorld=(()=>{
       casing(l,y,w,h,p,q,x);const rows=6,step=(h-13)/rows;for(let k=0;k<rows;k++){const b=round(y-7-k*step);if(k===3){for(let i=0;i<w-12;i+=9){box(l+6+i,b-11,8,11,p[1]);for(const j of [0,5]){box(l+7+i,b-10+j,6,4,p[3]);box(l+7+i,b-10+j,6,1,p[4]);dot(l+9+i,b-8+j,q[5])}}}else tomes(l+5,b,w-10,round(step)-3,v,x+k*5+y);plank(l+5,b,w-10,p,k,v===2)}
       // Name plate, books on top, and a light on the flank.
       box(x-9,y-h-1,19,6,q[1]);box(x-8,y-h,17,4,q[4]);for(let i=0;i<4;i++)box(x-5+i*3,y-h+1,2,2,q[1]);tomes(l+4,y-h-4,16,7,v,x+77);if(v===0)clump(l+w-8,y-h-6,5,3,R.olive);else lit(150,()=>gem(l+w-8,y-h-4,11,v===1?R.pink:R.ice));
-      ladder(side>0?l+w-20:l+6,y+1,h-14,v===2?R.panel:R.oak,side>0?-6:6);sconce(f+4,y-h+42,v,50);anchors.archive.shelves.push([x,y-h+22],[x,y-34]);
+      ladder(side>0?l+w-20:l+6,y+1,h-14,v===2?R.panel:R.oak,side>0?-6:6);sconce(f+4,y-h+42,v,50);anchors.archive.shelves.push([x,y-h+22],[x,y-34]);anchors.archive.stops.push([x-side*4,y+12,x,y-34]);
     },
     // Long reading table with lamps, open books and two chairs. y is the front edge on the floor.
     readdesk(x,y,v,w=92){
@@ -1501,6 +1531,39 @@ globalThis.HubWorld=(()=>{
       for(let j=0;j<9;j++){box(x-22+j*2.5,b+j,45-j*5,1,p[j%3===2?1:3]);if(j%3===0)box(x-22+j*2.5,b+j,45-j*5,1,q[3])}
       for(const [a,n] of [[-17,9],[0,15],[17,9]]){for(let j=0;j<n;j+=2)dot(x+a,b+3+j,q[4]);lit(235,()=>gem(x+a,b+n+8,8,v===2?R.ice:R.violet))}
       lamp(x,y-6,54,.5,[[.75,.6,1],[.85,.45,1],[.4,.85,1]][v]);anchors.archive.shelves.push([x,b-22]);glow(x,b+18,30,'crystal',v===2?'#7feaff':'#c79bff');
+    },
+    // Half-height rows make the maze of the reading room: a reader's head shows above them.
+    // k picks what stands on top. y is the foot of the front.
+    bookrow(x,y,v,w=60,k=0){
+      const p=[R.walnut,R.basalt,R.hull][v],q=[R.gold,R.violet,R.ice][v],l=x-(w>>1),t=y-46;cast(l-1,y,w+4,9);
+      box(l-2,t-9,w+4,56,p[0]);skin(l-1,t-8,w+2,8,p,x,false,1);box(l-1,t-8,w+2,1,p[5]);box(l-1,t-1,w+2,2,p[2]);box(l-1,t,w+2,1,q[3]);
+      box(l+4,t+4,w-8,37,'#160d1d');for(const u of [l,l+w-5]){skin(u,t+2,5,43,p,u,true);box(u+2,t+8,1,28,p[1]);box(u,t+3,5,2,q[3])}
+      for(let j=0;j<2;j++){const b=y-6-j*19;tomes(l+5,b,w-10,15,v,x*3+j*7+y);plank(l+5,b,w-10,p,j,v===2)}
+      if(w>54){const m=x-2;skin(m,t+2,4,41,p,9,true)}
+      skin(l-1,y-4,w+2,4,p,3,false,-1);box(l-1,y-4,w+2,1,p[4]);box(x-8,t+1,17,5,q[1]);box(x-7,t+1,15,3,q[4]);for(let i=0;i<4;i++)box(x-5+i*3,t+2,2,1,q[1]);
+      const z=t-3;
+      if(k===0){for(let i=0;i<4;i++)spine(l+5+i*4,z,3,11-(i*7)%4,shelfInks[v][i+1],i%4);banker(x+w*.22,z,v)}
+      if(k===1){clump(l+11,z-6,7,5,T.leaf[T.id?1:3]);clump(l+17,z-3,5,3.4,T.leaf[T.id?3:4]);cut(l+7,z-3,12,5,q[2]);for(let j=0;j<3;j++){const b=shelfInks[v][j+2];box(x+4+(j&1)*2,z-3-j*4,17,4,b[1]);box(x+4+(j&1)*2,z-3-j*4,16,3,b[3]);box(x+4+(j&1)*2,z-3-j*4,16,1,b[4]);box(x+17+(j&1)*2,z-2-j*4,2,2,paper)}}
+      if(k===2){box(x-4,z-1,9,2,q[2]);box(x,z-4,1,4,q[4]);ball(x,z-11,8,8,v===2?R.blue:R.teal,.5);hoop(x,z-11,10,4,q[4]);for(const [a,b] of [[-4,-13],[1,-9],[3,-14]])box(x+a,z+b,3,2,T.id===1?R.violet[4]:R.green[4]);keepsake(l+9,z+1,3,v,9);keepsake(l+w-10,z+1,0,v,9)}
+      if(k===3){for(let i=0;i<5;i++){const a=l+8+i*5;box(a,z-6-(i*5)%7,3,8+(i*5)%7,R.cream[i&1?4:3]);box(a,z-6-(i*5)%7,1,8+(i*5)%7,R.cream[5]);dot(a+1,z-6-(i*5)%7,R.cream[1])}box(l+6,z-1,25,3,p[1]);box(l+6,z-1,25,1,q[3]);sconce(l+w-10,z-5,v,50)}
+      if(k===4){oval(x+2,z,24,4,T.cloth[1][0]);oval(x+2,z-2,23,4,T.cloth[1][2]);oval(x+1,z-3,20,3,T.cloth[1][4]);anchors.archive.cat=[x+1,z-2]}
+      anchors.archive.shelves.push([x,y-24]);anchors.archive.stops.push([x-8,y+13,x-8,y-20]);
+    },
+    // The same shelf seen from its end: a wall of the maze that runs away from the viewer.
+    bookend(x,y,v,n=58,k=0){
+      const p=[R.walnut,R.basalt,R.hull][v],q=[R.gold,R.violet,R.ice][v],l=x-9,t=y-44;cast(l,y,20,8);
+      box(l-1,t-n,21,n+45,p[0]);skin(l,t-n+1,19,n,p,y,true,1);box(l,t-n+1,19,1,p[5]);box(l,t-n+1,1,n,p[5]);box(l+18,t-n+1,1,n,p[1]);
+      for(let j=0;j<n-8;j+=9){const c=shelfInks[v][floor(h2(j,x,41)*shelfInks[v].length)];for(const s of [0,1]){box(l+2+s*12,t-n+5+j,4,7,c[1]);box(l+2+s*12,t-n+5+j,4,6,c[3+s]);box(l+3+s*12,t-n+5+j,1,6,paper)}}
+      box(l+6,t-n+2,7,n-3,p[1]);box(l+7,t-n+2,5,n-3,p[2]);
+      box(l-1,t,21,45,p[0]);skin(l,t+1,19,43,p,x+3,true);cut(l+3,t+8,13,31,p[1]);cut(l+4,t+9,11,29,p[3]);box(l+4,t+9,11,1,p[5]);box(l+1,t+1,17,2,q[3]);box(l+1,t+1,17,1,q[5]);
+      cut(l+4,t+13,11,8,q[1]);box(l+5,t+14,9,6,q[3]);for(let i=0;i<3;i++)box(l+6,t+15+i*2,i===1?4:7,1,R.cream[5]);skin(l-1,y-4,21,4,p,4,false,-1);box(l-1,y-4,21,1,p[4]);
+      if(k)sconce(x,t+30,v,54);else gem(x,t+36,9,[R.amber,R.pink,R.ice][v]);
+      if(v===2)lit(230,()=>box(l+1,t+42,17,1,R.ice[4]));anchors.archive.shelves.push([x,y-24]);
+    },
+    // Loose volumes on the floor in two or three uneven piles.
+    piles(x,y,v,n=2){
+      for(let k=0;k<n;k++){const a=x+k*15-(n-1)*8,m=3+floor(h2(k,x,51)*4),z=y-(k&1)*4;shade(a,z,8,3);for(let j=0;j<m;j++){const c=shelfInks[v][floor(h2(k,j,x+52)*shelfInks[v].length)],e=round((h2(j,k,53)-.5)*4),b=13+floor(h2(j,k,54)*3);box(a-7+e,z-4-j*4,b+1,5,c[0]);box(a-6+e,z-4-j*4,b-1,3,c[3]);box(a-6+e,z-4-j*4,b-1,1,c[4]);box(a+b-9+e,z-3-j*4,2,2,paper)}
+        if(k===0&&v!==1)openbook(a,z-m*4,1+v)}
     },
     bookcart(x,y,v){
       const p=[R.oak,R.basalt,R.hull][v],q=[R.gold,R.violet,R.ice][v];shade(x,y,17,5);
@@ -1783,16 +1846,20 @@ globalThis.HubWorld=(()=>{
   //   falls     [x, y, w, h]        water [x, y, w, h]     mist, fireflies [x, y, w, h]
   //   riverAt   (x) => [top, bottom]
   //   smoke     [x, y, strength]    windows [x, y, w, h]   panes that show the sky
-  //   sway      [kind, x, y, length, phase]   lantern, pennant, reed, willow. These are
+  //   sway      [kind, x, y, length, phase]   lantern, pennant, reed. These are
   //             NOT painted here. x, y is the fixed end; a reed grows upwards from it.
   //   perch     [x, y, kind]        bird, owl, moth; x, y is where the feet are
   //   meadows   [x, y, rx, ry]      clearings that stay empty: west, east, garden
   //   gate      [x, y, inner radius]
   //   indoor    [x, y, w, h]        cover(x, y) => sky, ground, water, roof or floor
-  //   command   board, tray, bell, perch: [x, y], and nine dark seals on the stage edge
+  //   command   board, tray, bell, perch: [x, y], nine dark seals on the stage edge, stage, desk
+  //             and wall (surface of the team board): [x, y, w, h]
+  //   ground, lagoon, depth         where feet and birds may go and what hides a figure, see paths.js
   //   kitchen   counter [x, y, w, h], clip (hide the cook below this line), stations,
   //             seats, hood, door: walk round the tiled wall through this point
-  //   archive   orbit [x, y, rx, ry], lane [x0, x1, y], reader, shelves
+  //   archive   orbit [x, y, rx, ry], lane [x0, x1, y], reader, shelves, cat, the keeper's desk,
+  //             stops [x, y, u, v]: stand at x, y to reach the shelf at u, v
+  //   sites     {kind: [x, y, variant]}  every painted object, for those who look after it
   //   decks     [x, y, w, h]        solid pixels of bridges, piers, decks and boats; no overlap
   //   openWater (g, from, to) adds the water between them to the path, for an 'evenodd' clip;
   //             deckAt(x, y) tells whether a pixel is solid
@@ -1806,9 +1873,40 @@ globalThis.HubWorld=(()=>{
       fireflies:[[40,820,330,130],[450,820,280,140],[806,820,280,140],[1150,820,330,130],[250,170,190,110],[1100,170,190,110]],
       meadows:[[340,200,58,22],[1196,200,58,22],[688,905,42,18]],
       indoor:[[27,292,368,474],[1141,292,368,474],[432,297,672,475],[395,518,37,100],[1104,518,37,100],[480,12,576,262]],
-      command:{board:[768,470],tray:[716,520],bell:[820,520],perch:[768,424],seals:[...Array(9)].map((_,i)=>[656+i*28,543])},
+      command:{board:[768,470],tray:[716,520],bell:[820,520],perch:[768,424],seals:[...Array(9)].map((_,i)=>[656+i*28,543]),
+        stage:[630,416,276,144],desk:[690,514,152,14],wall:[626,411,72,44]},
       kitchen:{counter:[88,651,242,14],clip:651,stations:[[121,661],[210,661],[296,661]],seats:[[121,716],[296,716]],hood:[210,574],door:[346,640]},
-      archive:{orbit:[1325,320,66,30],lane:[1234,1400,501],reader:[1280,579],shelves:[]},decks:[],openWater,deckAt,riverAt,cover});
+      archive:{orbit:[1325,320,66,30],lane:[1234,1400,501],reader:[1280,579],shelves:[],stops:[],cat:[1401,410],desk:[1326,646]},decks:[],openWater,deckAt,riverAt,cover,sites:{}});
+  }
+  // Floor plan for feet. Walls, water and the wood are simply not on it.
+  const floors=[[442,424,652,334],[383,540,60,62],[1092,540,60,62],[38,396,346,360],[1152,396,346,360],[722,748,92,60],[142,748,64,60],[1330,748,64,60],
+    [490,112,556,144],[611,250,34,190],[891,250,34,190],[4,798,1528,150],[144,940,60,170],[738,940,60,170],[1332,940,60,170],[300,940,62,72],[1148,940,62,70],[606,944,86,38]];
+  const size=8;
+  function plan(){
+    const w=W/size,h=H/size,cost=new Uint8Array(w*h),half={w:W/2,h:H/2,foot:new Uint16Array(W*H/4)};
+    for(let j=0;j<half.h;j++)for(let i=0;i<half.w;i++)half.foot[j*half.w+i]=deep[j*2*W+i*2];
+    const {stage:[sx,sy,sw,sh],desk:[dx,dy,dw,dh]}=anchors.command;
+    for(let j=dy;j<dy+dh;j++)base.fill(1,j*W+dx,j*W+dx+dw);
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+      const x=(i+.5)*size,y=(j+.5)*size;
+      if(!floors.some(([a,b,c,d])=>x>=a&&x<a+c&&y>=b&&y<b+d))continue;
+      let hit=false;for(let v=y-5;v<=y+5&&!hit;v++)for(let u=x-11;u<=x+11;u++)if(base[v*W+u]){hit=true;break}
+      if(!hit)cost[j*w+i]=x>=sx&&x<sx+sw&&y>=sy&&y<sy+sh?60:1;
+    }
+    // Gaps behind furniture that no way leads to are not floor.
+    const reach=new Uint8Array(w*h),todo=[floor(600/size)*w+floor(center[0]/size)];reach[todo[0]]=1;
+    for(const c of todo)for(const n of [c+1,c-1,c+w,c-w])if(cost[n]&&!reach[n]){reach[n]=1;todo.push(n)}
+    for(let c=0;c<cost.length;c++)if(!reach[c])cost[c]=0;
+    anchors.ground={size,w,h,cost};anchors.depth=half;
+    // Water where a bird on the surface touches no bank, pier, boat, lantern or lily.
+    const k=6,n=W/k,open=new Uint8Array(n*(H/k));
+    for(let j=floor(bandTop/k);j<bandLow/k;j++)for(let i=0;i<n;i++){
+      const x=i*k+3,y=j*k+3;
+      if(y-9<bankTop(x)||y+5>bankLow(x)||[174,768,1362].some(a=>abs(a-x)<62)||pads.some(([a,b])=>abs(a-x)<30&&abs(b-y)<11))continue;
+      let hit=false;for(let v=y-13;v<=y+6&&!hit;v++)for(let u=max(0,x-19);u<=min(W-1,x+19);u+=2)if(base[v*W+u]||v>=bandTop&&v<bandLow&&wade[(v-bandTop)*W+u]){hit=true;break}
+      open[j*n+i]=hit?0:1;
+    }
+    anchors.lagoon={size:k,w:n,h:H/k,cost:open};
   }
   const riverAt=x=>[bankTop(x),bankLow(x)];
   // Adds the river band minus every deck to the current path. Clip with 'evenodd'.
@@ -1965,7 +2063,8 @@ globalThis.HubWorld=(()=>{
     for(let i=6;i<w-10;i+=19)box(x+i+(i*7)%9,y+3+(i%3),9,1,p[2]);
     for(let i=2;i<w;i+=54){box(x+i,y,6,h,T.trim[1]);box(x+i+1,y,4,h-1,T.trim[3]);box(x+i+1,y,1,h-1,T.trim[5])}
   }
-  function column(x,y,h,b=7,p=T.frame){
+  function column(x,y,h,b=7,p=T.frame){solid(y+h,10,()=>pillar(x,y,h,b,p))}
+  function pillar(x,y,h,b,p){
     box(x-b-1,y,2*b+3,h+1,p[0]);row(x,y,b,p,h);
     for(const [j,n] of [[0,6],[6,3],[h-9,3],[h-6,6]]){const e=n>3?b+3:b+1;box(x-e-1,y+j-1,2*e+3,n+2,p[0]);box(x-e,y+j,2*e+1,n,n>3?p[3]:T.trim[3]);box(x-e,y+j,2*e+1,1,n>3?p[5]:T.trim[5])}
     if(T.id===2)lit(255,()=>box(x-1,y+14,2,h-30,R.ice[4]));
@@ -2131,7 +2230,7 @@ globalThis.HubWorld=(()=>{
         ['clock',950,404,0],['shelf',1066,404,5,58,72],['chart',1008,372,1],['table',1006,416,4,58],
         ['dais',977,500,0],['globe',1072,446,0],['crate',1078,470,3],['tome',1080,506,1],
         // Command stage
-        ['board',666,470,1],['globe',854,466,1],['candelabra',660,526,0],['candelabra',883,470,0],['pot',712,440,1],['pot',824,440,11],
+        ['mindboard',662,470,0],['globe',854,466,1],['candelabra',660,526,0],['candelabra',883,470,0],['pot',712,440,1],['pot',824,440,11],
         // Alchemist
         ['mat',535,666,2,56,27],['shelf',470,648,1,46,46],['table',474,694,1,54],['basket',588,626,2],['sack',452,722,1],['pot',604,612,11],
         // Mage and nave
@@ -2185,27 +2284,31 @@ globalThis.HubWorld=(()=>{
       ['larder',52,688,2],['menu',362,692,2],['pot',374,722,8],['lowtable',94,752,3],['pod',54,756,0],
       ['lowtable',282,750,2],['pod',242,756,1],['pod',324,756,0],['crate',374,758,4]
     ]][id];
+    // The star floor is the heart of a maze. Rows, ends and gaps have the same plan in every theme.
+    const maze=[
+      ['bookrow',x+101,458,id,62,2],['bookend',x+143,458,id,30,0],['bookend',x+217,458,id,30,0],['bookrow',x+259,458,id,62,4],
+      ['bookend',x+79,628,id,44,1],['bookrow',x+116,628,id,48,1],['bookend',x+243,628,id,24,1],['bookrow',x+280,628,id,54,0],
+      ['bookrow',x+104,716,id,72,3],['bookend',x+152,716,id,26,0],['bookend',x+241,716,id,26,0],['bookrow',x+279,716,id,56,1],['bookrow',x+283,756,id,50,2],
+      ['piles',x+36,650,id,2]
+    ];
     const archive=[[
-      ['tallcase',x+37,506,0,1],['tallcase',x+331,474,0,-1],['tallcase',x+331,584,0,-1],['globe',x+72,440,2],['lectern',x+110,440,0],['scrolls',x+284,424,0],
-      ['candelabra',x+74,512,0],['cushion',x+178,582,1]
+      ['tallcase',x+37,506,0,1],['tallcase',x+331,474,0,-1],['tallcase',x+331,584,0,-1],['cushion',x+178,582,1]
     ],[
-      ['tallcase',x+37,506,1,1],['tallcase',x+331,474,1,-1],['tallcase',x+331,584,1,-1],['crystal',x+72,436,1,24],['lectern',x+110,440,1],['altar',x+286,424,1],
-      ['crystal',x+74,512,3,20],['cushion',x+178,582,3]
+      ['tallcase',x+37,506,1,1],['tallcase',x+331,474,1,-1],['tallcase',x+331,584,1,-1],['cushion',x+178,582,3]
     ],[
-      ['tallcase',x+37,506,2,1],['tallcase',x+331,474,2,-1],['tallcase',x+331,584,2,-1],['tank',x+72,438,0],['lectern',x+110,440,1],['holo',x+284,426,2],
-      ['drone',x+74,492,0],['cushion',x+178,582,2]
+      ['tallcase',x+37,506,2,1],['tallcase',x+331,474,2,-1],['tallcase',x+331,584,2,-1],['cushion',x+178,582,2]
     ]][id];
     const reading=[[
-      ['mat',x+93,664,5,50,23],['mat',x+259,664,3,50,23],['readdesk',c+1,670,0,88],['tome',x+32,646,3],['tallcase',x+36,756,0,1,46,88],['pot',x+344,628,3],['easel',x+338,686,0],
-      ['readdesk',x+112,750,0,84],['pot',x+68,758,1],['tallcase',x+331,756,0,-1,46,76],['bookcart',x+272,754,0],['candles',c+2,752,0]
+      ['mat',x+93,664,5,50,23],['mat',x+259,664,3,50,23],['readdesk',c+1,670,0,88],['tallcase',x+36,756,0,1,46,88],['pot',x+344,628,3],['easel',x+338,686,0],
+      ['readdesk',x+112,754,0,84],['tallcase',x+331,756,0,-1,46,76]
     ],[
-      ['mat',x+93,664,4,50,23],['mat',x+259,664,0,50,23],['readdesk',c+1,670,1,88],['toadstool',x+30,646,3],['tallcase',x+36,756,1,1,46,88],['pot',x+344,628,9],['easel',x+338,686,1],
-      ['readdesk',x+112,750,1,84],['crystal',x+68,758,4,18],['tallcase',x+331,756,1,-1,46,76],['bookcart',x+272,754,1]
+      ['mat',x+93,664,4,50,23],['mat',x+259,664,0,50,23],['readdesk',c+1,670,1,88],['tallcase',x+36,756,1,1,46,88],['pot',x+344,628,9],['easel',x+338,686,1],
+      ['readdesk',x+112,754,1,84],['tallcase',x+331,756,1,-1,46,76]
     ],[
-      ['mat',x+93,664,6,50,23],['mat',x+259,664,2,50,23],['readdesk',c+1,670,2,88],['planter',x+34,650,6,42],['tallcase',x+36,756,2,1,46,88],['pot',x+344,628,10],['easel',x+338,686,2],
-      ['readdesk',x+112,750,2,84],['pot',x+68,758,2],['tallcase',x+331,756,2,-1,46,76],['bookcart',x+272,754,2]
+      ['mat',x+93,664,6,50,23],['mat',x+259,664,2,50,23],['readdesk',c+1,670,2,88],['tallcase',x+36,756,2,1,46,88],['pot',x+344,628,10],['easel',x+338,686,2],
+      ['readdesk',x+112,754,2,84],['tallcase',x+331,756,2,-1,46,76]
     ]][id];
-    if(side)scene([['starfloor',1325,520,id],['stacks',c,390,id],...archive,...reading]);
+    if(side)apart([168,0,116][id],()=>scene([['starfloor',1325,520,id],['stacks',c,390,id],...archive,...reading,...maze]));
     else scene([['forge',c,387,id],...forge,['range',210,624,id],['worktop',209,692,id],['barstool',121,716,id],['barstool',296,716,id],...kitchen]);
     const gar=id===0?6:5;if(!side){garland(x+10,340,x+112,340,8,gar-1);garland(x+256,340,x+358,340,8,gar-1,1)}
     for(const a of [x+16,x+352])lamp(a,560,130,.55);lamp(c,560,150,.45);lamp(c,740,150,.5);lamp(x+60,740,130,.45);lamp(x+300,740,130,.45);
@@ -2295,7 +2398,7 @@ globalThis.HubWorld=(()=>{
     if(id===1)scene([
       ['pad',558,498,2],['hearth',552,403,1],['web',444,318,0],['shelf',476,401,1,54,52],['rack',476,456,0,56],['ingots',618,424,3],['pool',470,512,1,17,8],['drip',452,474,0],['crystal',602,430,4,18],
       ['dais',977,500,1],['crystal',954,404,1,34],['shelf',1066,404,5,58,72],['chart',1008,372,3],['altar',1008,420,1],['globe',1072,446,1],['crystal',914,452,2,22],['chest',1078,476,1],['tome',1080,510,1],
-      ['board',666,470,2],['globe',854,466,1],['candelabra',660,526,1],['candelabra',883,470,1],['crystal',712,436,2,17],['crystal',824,436,1,17],
+      ['mindboard',662,470,1],['globe',854,466,1],['candelabra',660,526,1],['candelabra',883,470,1],['crystal',712,436,2,17],['crystal',824,436,1,17],
       ['mat',535,666,6,56,27],['shelf',470,648,1,46,46],['table',474,694,1,54],['basket',588,626,2],['toadstool',452,722,3],['pot',604,612,9],
       ['mat',651,654,0,58,25],['candles',603,632,0],['candles',698,628,1],['tome',604,690,0],['rug',768,652,2,66,120],
       ['mat',856,667,4,50,24],['tome',817,634,2],['hourglass',902,632,1],['mat',984,662,2,56,26],['planter',1004,618,5,64],['toadstool',1054,690,4],['crystal',1068,716,3,20],['counter',1040,640,1,66],['stool',1078,664,0],['pot',930,632,8],
@@ -2304,7 +2407,7 @@ globalThis.HubWorld=(()=>{
     if(id===2)scene([
       ['pad',558,498,4],['hearth',552,403,2],['rackmount',458,402,0],['rackmount',488,402,1],['arm',470,458,0],['battery',612,424,0],['console',470,512,3],['ingots',596,428,1],
       ['dais',977,500,2],['console',964,406,0],['console',1018,406,1],['rackmount',1062,404,1],['tank',1080,440,0],['drone',914,440,1],['crate',1078,478,3],['pot',1080,512,8],
-      ['board',666,470,3],['globe',854,466,0],['candelabra',660,526,1],['candelabra',883,470,0],['pot',712,440,1],['pot',824,440,0],
+      ['mindboard',662,470,2],['globe',854,466,0],['candelabra',660,526,1],['candelabra',883,470,0],['pot',712,440,1],['pot',824,440,0],
       ['mat',535,666,6,56,27],['tank',466,650,1],['table',474,694,1,54],['basket',588,626,2],['barrel',452,724,2],['pot',604,614,10],
       ['mat',651,654,4,58,25],['candles',603,632,1],['holo',704,626,0],['tome',604,690,0],['rug',768,652,3,66,120],
       ['mat',856,667,1,50,24],['tome',817,634,2],['hourglass',902,632,1],['mat',984,662,2,56,26],['planter',1004,618,6,64],['tower',1062,704,1],['counter',1040,640,2,66],['stool',1078,664,1],['pot',930,632,5],
@@ -2313,14 +2416,14 @@ globalThis.HubWorld=(()=>{
     if(id){put('banner',450,322,id===1?3:4,44);put('banner',1040,322,2,36)}
   }
   function paint(region){
-    leaf=new Uint16Array(W*H);under=new Uint32Array(W*H);used=new Uint8Array(H);crowns=[];tag=0;
+    leaf=new Uint16Array(W*H);under=new Uint32Array(W*H);used=new Uint8Array(H);crowns=[];tag=0;deep=new Uint16Array(W*H);base=new Uint8Array(W*H);foot=0;pads=[];
     T=themes[region]||themes.guild;seed=98;lamps=[];ambient=[];lights=[];E=0;fresh();
     px=new Uint32Array(W*H);em=new Uint8Array(W*H);sun=new Uint8Array(W*H);wade=new Uint8Array(W*(bandLow-bandTop));
     soil();horizon();river();
     for(const x of [174,768,1362]){road(x,770,184);road(x,1086,66)}
     woods();observatory();wing(27,0);wing(1141,1);hall();garden();
     for(const x of [174,768,1362])bridge(x);
-    anchors.decks=rafts();wade=null;
+    anchors.decks=rafts();plan();wade=deep=base=null;
     const found=gather();leaf=under=used=null;return found;
   }
   function create(g,region,mood='dusk'){
@@ -2351,7 +2454,7 @@ globalThis.HubWorld=(()=>{
       log=null;seed=kept;lamps.length=lit0;px.set(cells);em.set(glow);
       items.set(name,{name,at:[round(x),round(y)],placed:1,mark:mark>>>0});
     };
-    try{paint(region)}finally{count=log=null;px=em=sun=leaf=under=used=null;tag=0;Object.assign(anchors,live)}
+    try{paint(region)}finally{count=log=null;px=em=sun=leaf=under=used=deep=base=null;tag=0;Object.assign(anchors,live)}
     const list=[...items.values()],unique=new Set(list.map(i=>i.mark));
     return {region,count:unique.size,placed:total,items:list};
   }

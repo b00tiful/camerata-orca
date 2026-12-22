@@ -19,6 +19,15 @@ globalThis.Hall = (() => {
     for (const c of String(text)) x=Math.imul(x^c.charCodeAt(0),16777619);
     return x>>>0;
   }
+  // Provider ids become the names people use. Anything unfamiliar stays as sent.
+  function modelName(id){
+    const text=String(id||'').replace(/\[1m\]$/i,''),title=s=>s.split('-').filter(Boolean).map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');
+    let m=/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(text);
+    if(m)return title(m[1])+' '+m[2]+(m[3]?'.'+m[3]:'');
+    m=/^gpt-([\d.]+[a-z]?)(-[a-z-]+)?$/.exec(text);
+    if(m)return 'GPT-'+m[1]+(m[2]?' '+title(m[2]):'');
+    return /^gemini-[\w.-]+$/.test(text)?title(text):text;
+  }
   const encode=look=>keys.map(k=>look[k]).join('');
   function decode(code) {
     if (typeof code!=='string'||!/^\d{6}$/.test(code)) return null;
@@ -95,7 +104,7 @@ globalThis.Hall = (() => {
       const code=/\[look:(\d{6})\]/i.exec(String(a.title||''))?.[1] || /\[look:(\d{6})\]/i.exec(title)?.[1];
       return {id:n?identity+'#'+(a.terminalId||n):identity,agent:String(a.agent||'Агент').slice(0,40),
         title:title.replace(/\[(?:look|model|effort|role|say|exit):[^\]\n]+\]/ig,'').trim().slice(0,260),
-        model:String(a.model||tag('model')).slice(0,55),effort:String(a.effort||tag('effort')).slice(0,20),
+        model:modelName(a.model||tag('model')).slice(0,55),effort:String(a.effort||tag('effort')).slice(0,20),
         role:tag('role')||a.role,parentId:a.parentId||panes.get(a.parentPaneKey),tool:String(a.tool||'').slice(0,30),
         note:String(a.note||tag('say')).replace(/\s+/g,' ').trim().slice(0,130),
         failure:a.failure||(/^[1-9]\d*$/.test(tag('exit'))?'exit '+tag('exit')+' '+title:''),
@@ -114,12 +123,14 @@ globalThis.Hall = (() => {
       const look=decode(person.code)||decode(a.code)||generate(room.id+'|'+a.id);
       const auto=['lead','aide'].includes(a.role)?0:jobIndex++%jobs.length;
       const job=[person.job,a.job,auto].find(j=>Number.isInteger(j)&&jobs[j]);
-      const charm=charms[person.charm]?Number(person.charm):a.id==='keeper'?3:hash(a.id)%4?0:1+hash(key)%9;
+      const charm=charms[person.charm]?Number(person.charm):a.id==='keeper'?3:1+hash(key)%9;
+      // A workplace chosen by hand. The trade and its craft stay the same anywhere.
+      const place=Number.isInteger(person.place)&&person.place>=0&&person.place<capacity?person.place:null;
       let alias=person.alias||a.alias||names[hash(a.id)%names.length];
       if (usedNames.has(alias)) alias+=' '+(i+1);
       usedNames.add(alias);
       const role=person.role||a.role;
-      return {...a,key,look,alias,job,charm,role,manualRole:!!person.role,
+      return {...a,key,look,alias,job,charm,place,role,manualRole:!!person.role,
         model:a.model||person.model||'',effort:a.effort||person.effort||'',manualModel:person.model||'',manualEffort:person.effort||''};
     });
     // The embedded panel can give us pane links without explicit role labels.
@@ -143,10 +154,12 @@ globalThis.Hall = (() => {
   }
   function assignSlots(batch){
     const occupied=new Set();
+    for(const a of batch)if(a.place!=null&&!occupied.has(a.place)){a.slot=a.place;occupied.add(a.slot)}
     // One real kitchen and one archive in each room. Extra cooks keep portable gear.
     for(const job of [6,7]){
-      const a=batch.find(a=>a.job===job&&a.state==='working')||batch.find(a=>a.job===job);
-      if(a){a.slot=job===6?8:10;occupied.add(a.slot)}
+      const slot=job===6?8:10,free=batch.filter(a=>a.job===job&&a.slot==null);
+      const a=free.find(a=>a.state==='working')||free[0];
+      if(a&&!occupied.has(slot)){a.slot=slot;occupied.add(slot)}
     }
     for(const a of batch.filter(a=>a.slot==null)){
       const prefer=a.state==='working'?[a.job<6?a.job:6,0,1,2,3,4,5]:[4,3,5,1,0,2];
@@ -157,5 +170,5 @@ globalThis.Hall = (() => {
   function cast(room,settings,page=0){
     return roster(room,settings).filter(a=>a.pinned||a.page===page);
   }
-  return {equip,charms,capacity,regions,statuses,jobs,fields,keys,hash,encode,decode,generate,normalize,roomKey,cast,roster,demo,demoRooms};
+  return {modelName,equip,charms,capacity,regions,statuses,jobs,fields,keys,hash,encode,decode,generate,normalize,roomKey,cast,roster,demo,demoRooms};
 })();
