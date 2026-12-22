@@ -1,0 +1,161 @@
+/* Shared model. A costume token in a terminal title, e.g. [look:142031],
+   is six bounded indices. It never becomes executable input. */
+globalThis.Hall = (() => {
+  const regions = {guild:'Гильдия',cave:'Подземелье',lab:'Лаборатория'};
+  const jobs = ['Кузнец','Чародей','Инженер','Алхимик','Звездочёт','Друид','Повар','Библиотекарь'];
+  const fields = {
+    hair:['Вихры','Косы','Хвост','Каре','Шипы','Локоны'],
+    color:['Медь','Иней','Ворон','Сирень','Мята','Пшеница'],
+    coat:['Броня','Мантия','Куртка','Плащ'],
+    dye:['Гранат','Фиалка','Лагуна','Хвоя','Янтарь','Сапфир'],
+    extra:['Без украшений','Очки','Колпак','Наушники','Венец','Лисьи ушки','Рога','Колпак повара','Берет с пером','Крылатая диадема'],
+    skin:['Персик','Мёд','Бронза','Какао']
+  };
+  const keys=Object.keys(fields);
+  const charms=['Без спутника','Огненный дух','Пёрышко','Малая луна','Летучая книга','Споровик','Дракончик','Облачко','Золотая рыбка','Медуза'];
+  const statuses={working:'Работает', waiting:'Ждёт ответа', blocked:'Нужна помощь',done:'Ход завершён',unknown:'Нет статуса'};
+  function hash(text) {
+    let x=2166136261;
+    for (const c of String(text)) x=Math.imul(x^c.charCodeAt(0),16777619);
+    return x>>>0;
+  }
+  const encode=look=>keys.map(k=>look[k]).join('');
+  function decode(code) {
+    if (typeof code!=='string'||!/^\d{6}$/.test(code)) return null;
+    if (keys.some((k,i)=>+code[i]>=fields[k].length)) return null;
+    return Object.fromEntries(keys.map((k,i)=>[k,+code[i]]));
+  }
+  function generate(seed) {
+    return Object.fromEntries(keys.map(k=>[k,hash(k+'|'+seed)%fields[k].length]));
+  }
+  const names=['Лис','Соль','Тео','Вега','Кай','Лея','Эхо','Финн','Кит','Мира','Рэй','Тиль','Ари','Нокс','Дым','Юна'];
+  const presets=[
+    ['Флинт','Codex','000011','Сборка клиента'],
+    ['Луна','Claude','111120','Индексирование документов'],
+    ['Кай','Codex','422232','Проверка API поиска'],
+    ['Ива','Gemini','253350','Выбор модели для сравнения'],
+    ['Ори','Codex','352541','Отчёт о зависимостях'],
+    ['Рой','Claude','541463','Тестирование импорта']
+  ];
+  const sampleModels=[['GPT-6.3 Astra','high'],['Opus 5.6','xhigh'],['GPT-6.2 Sol','medium'],
+    ['Gemini Pro','high'],['GPT-6.3 Astra','medium'],['Sonnet 5.6','high']];
+  function demo(id,name,region,count=4) {
+    const agents=presets.slice(0,count).map(([alias,agent,code,title],i)=>({
+      id:'demo-'+i, agent,title,model:sampleModels[i][0],effort:sampleModels[i][1], alias:id==='caravel'?alias:names[(hash(id)+i)%names.length],
+      code:id==='caravel'?code:null, state:i===3?'waiting':i===4?'done':'working',
+      stateStartedAt:Date.now()-[840,420,228,183,65,543][i]*1000
+    }));
+    return {id,name,region,agents};
+  }
+  function demoRooms(){
+    const rover=demo('meridian','Меридиан','lab',6);
+    const jobs=['Сборка ROS 2','Анализ карты','Симуляция ровера','Калибровка камеры','Телеметрия','Модуль навигации'];
+    rover.agents.forEach((a,i)=>{a.title=jobs[i];a.state=i===4?'blocked':'working'});
+    const archive=demo('vault','Архив','cave',6);
+    archive.agents.push(...['Сравнение версий','Проверка ссылок','Сводка по правкам','Статистика',
+      'Указатель имён','Экспорт иллюстраций','Вёрстка главы','Оглавление','Хронология','Карта созвездий',
+      'Перенос данных','Резервная копия'].map((title,i)=>({
+      id:'extra'+i,title,agent:'Codex',model:'GPT-6.2 Sol',effort:i%2?'high':'medium',state:i===3?'done':'working',stateStartedAt:Date.now()-(i+2)*92000
+    })));
+    const guild=demo('caravel','Каравелла','guild',6);
+    guild.agents.push(
+      {id:'captain',alias:'Астрид',agent:'Codex',role:'lead',code:'153041',state:'working',title:'Разделить сборку и проверку поиска',model:'GPT-6.3 Astra',effort:'xhigh',stateStartedAt:Date.now()-1250000},
+      {id:'navigator',alias:'Элио',agent:'Claude',role:'aide',code:'021510',state:'working',title:'Сравнить два плана индексации',model:'Opus 5.6',effort:'xhigh',stateStartedAt:Date.now()-1150000});
+    // The archive is also the dense-map fixture, with a full page of 18 workers.
+    return [guild,rover,archive].map(equip);
+  }
+  function equip(room){
+    const add=(id,job,alias,code,title,role,agent,model,effort)=>{
+      if(room.agents.some(a=>a.id===id||role&&a.role===role))return;
+      room.agents.push({id,job,alias,code,title,role,agent,model,effort,state:'working',stateStartedAt:Date.now()-423000});
+    };
+    add('captain',0,'Астрид','153041','Распределить задачи по этапам','lead','Codex','GPT-6.3 Astra','xhigh');
+    add('navigator',1,'Элио','021510','Сопоставить варианты решения','aide','Claude','Opus 5.6','xhigh');
+    if(room.id==='vault'){
+      const extra=room.agents.filter(a=>a.id.startsWith('extra'));
+      if(extra.length>=2){extra[0].job=6;extra[0].code='202071';extra[1].job=7;extra[1].code='313180'}
+    }else{
+      add('chef',6,'Бри','202071','Собрать релизный пакет','','Codex','GPT-6.2 Sol','high');
+      add('keeper',7,'Селена','313180','Обновить указатель документации','','Claude','Sonnet 5.6','high');
+    }
+    for(const a of room.agents)if(a.id!=='captain')a.parentId=a.role==='aide'||hash(a.id)%2?'captain':'navigator';
+    return room;
+  }
+  function normalize(rows) {
+    const counts=new Map();
+    const panes=new Map(rows.filter(a=>a.paneKey).map(a=>[a.paneKey,a.sessionId||a.terminalId||a.paneKey]));
+    return rows.map((a,i)=>{
+      const identity=String(a.sessionId || a.terminalId || a.paneKey || a.id || 'slot-'+i);
+      const n=counts.get(identity)||0; counts.set(identity,n+1);
+      const title=String(a.task?.title||a.title||'');
+      const labels=String(a.title||'')+' '+title;
+      const tags={};
+      labels.replace(/\[(model|role|effort|say|exit):([^\]\n]{1,120})\]/gi,(_,k,v)=>{tags[k.toLowerCase()]=v.trim()});
+      const tag=name=>tags[name]||'';
+      const code=/\[look:(\d{6})\]/i.exec(String(a.title||''))?.[1] || /\[look:(\d{6})\]/i.exec(title)?.[1];
+      return {id:n?identity+'#'+(a.terminalId||n):identity,agent:String(a.agent||'Агент').slice(0,40),
+        title:title.replace(/\[(?:look|model|effort|role|say|exit):[^\]\n]+\]/ig,'').trim().slice(0,260),
+        model:String(a.model||tag('model')).slice(0,55),effort:String(a.effort||tag('effort')).slice(0,20),
+        role:tag('role')||a.role,parentId:a.parentId||panes.get(a.parentPaneKey),tool:String(a.tool||'').slice(0,30),
+        note:String(a.note||tag('say')).replace(/\s+/g,' ').trim().slice(0,130),
+        failure:a.failure||(/^[1-9]\d*$/.test(tag('exit'))?'exit '+tag('exit')+' '+title:''),
+        source:a.source||'',branch:String(a.branch||''),sessionId:a.sessionId,handle:a.handle,workspace:a.workspace,
+        stateStartedAt:Number.isFinite(a.stateStartedAt)&&a.stateStartedAt>0?a.stateStartedAt:null,
+        state:Object.hasOwn(statuses,a.state)?a.state:'unknown',code:decode(code)?code:null,terminalId:a.terminalId};
+    });
+  }
+  const roomKey=(mode,id)=>mode+':'+id;
+  const capacity=18;
+  function roster(room,settings){
+    const usedNames=new Set();
+    let jobIndex=0;
+    const all=room.agents.map((a,i)=>{
+      const key=String(hash(a.id)),person=settings.people?.[key]||{};
+      const look=decode(person.code)||decode(a.code)||generate(room.id+'|'+a.id);
+      const auto=['lead','aide'].includes(a.role)?0:jobIndex++%jobs.length;
+      const job=[person.job,a.job,auto].find(j=>Number.isInteger(j)&&jobs[j]);
+      const charm=charms[person.charm]?Number(person.charm):a.id==='keeper'?3:hash(a.id)%4?0:1+hash(key)%9;
+      let alias=person.alias||a.alias||names[hash(a.id)%names.length];
+      if (usedNames.has(alias)) alias+=' '+(i+1);
+      usedNames.add(alias);
+      const role=person.role||a.role;
+      return {...a,key,look,alias,job,charm,role,manualRole:!!person.role,
+        model:a.model||person.model||'',effort:a.effort||person.effort||'',manualModel:person.model||'',manualEffort:person.effort||''};
+    });
+    // The embedded panel can give us pane links without explicit role labels.
+    const linked=all.filter(a=>!a.parentId&&all.some(b=>b.parentId===a.id));
+    const root=all.find(a=>a.role==='lead')||linked.find(a=>!a.role);
+    if(root){
+      root.role='lead';
+      const peer=all.find(a=>!a.role&&a.parentId===root.id);
+      if(peer&&!all.some(a=>a.role==='aide'))peer.role='aide';
+    }
+    for(const role of ['lead','aide']){
+      const picks=all.filter(a=>a.role===role);
+      const chosen=picks.find(a=>a.manualRole)||picks[0];
+      for(const a of picks)if(a!==chosen)a.role='';
+      if(chosen){chosen.slot=role==='lead'?18:19;chosen.pinned=true}
+    }
+    const staff=all.filter(a=>!a.pinned);
+    for(let i=0;i<staff.length;i+=capacity)assignSlots(staff.slice(i,i+capacity));
+    staff.forEach((a,i)=>a.page=Math.floor(i/capacity));
+    return all;
+  }
+  function assignSlots(batch){
+    const occupied=new Set();
+    // One real kitchen and one archive in each room. Extra cooks keep portable gear.
+    for(const job of [6,7]){
+      const a=batch.find(a=>a.job===job&&a.state==='working')||batch.find(a=>a.job===job);
+      if(a){a.slot=job===6?8:10;occupied.add(a.slot)}
+    }
+    for(const a of batch.filter(a=>a.slot==null)){
+      const prefer=a.state==='working'?[a.job<6?a.job:6,0,1,2,3,4,5]:[4,3,5,1,0,2];
+      const slot=prefer.concat([6,7,12,13,14,15,16,17,9,11,8,10]).find(i=>!occupied.has(i));
+      occupied.add(slot);a.slot=slot;
+    }
+  }
+  function cast(room,settings,page=0){
+    return roster(room,settings).filter(a=>a.pinned||a.page===page);
+  }
+  return {equip,charms,capacity,regions,statuses,jobs,fields,keys,hash,encode,decode,generate,normalize,roomKey,cast,roster,demo,demoRooms};
+})();

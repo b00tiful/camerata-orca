@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 2,
+  "id": "hearth-hall",
+  "name": "Очаг",
+  "version": "0.5.0",
+  "description": "Пиксельная карта проекта, задачи и статусы агентов активного пространства Orca.",
+  "engines": { "orca": ">=1.4.291" },
+  "execution": "trusted-worker",
+  "main": "worker.ts",
+  "pluginApi": 1,
+  "contributes": {
+    "panels": [
+      {"id":"hearth-hall","title":"Очаг","icon":"star","entry":"panel/index.html","whenHidden":"close"}
+    ],
+    "customEditors": [
+      {"id":"hearth-view","title":"Очаг","extensions":[".hearth"],"entry":"panel/index.html","priority":"default"}
+    ]
+  },
+  "capabilities": [
+    {"kind":"agent:read"},
+    {"kind":"workspace:read"},
+    {"kind":"terminal:read"},
+    {"kind":"storage:own"}
+  ]
+}
