@@ -374,7 +374,9 @@ header{height:58px}footer{height:30px}
 .rosterTools>*{background:#1d1724;padding:5px 7px;border:1px solid #5f4650;border-radius:5px;width:100%;color:#eee1d2}
 #cadence{padding:3px 27px 3px 8px;margin-top:7px}
 #searchTeam::placeholder{color:#c5b5bc}
-#metrics button{border-bottom:2px solid var(--tone);background:linear-gradient(#3c2c39,#241d2a)}
+#metrics button{border:1px solid #59404c;background:radial-gradient(ellipse at 82% 24%,color-mix(in srgb,var(--tone) 14%,transparent),transparent 62%),linear-gradient(145deg,#382937,#241d2a);box-shadow:inset 0 1px #ffffff0a;color:#f1e1d2}
+#metrics button::after{content:"";position:absolute;right:7px;top:9px;width:24px;height:24px;border:1px solid var(--tone);border-radius:50%;opacity:.25}
+#metrics button[aria-pressed=true]::after{opacity:1;box-shadow:0 0 10px color-mix(in srgb,var(--tone) 24%,transparent)}
 #metrics button[aria-pressed=true]{border-color:var(--tone);background:#4b3743}
 .member{background:linear-gradient(105deg,#37263570,#241d2c);border:1px solid #493542;border-radius:7px;margin:5px 0;padding:0 4px 0 6px}
 .member canvas{background:radial-gradient(ellipse at 50% 78%,#6b4746,#251b2c 75%);border-radius:24px 24px 5px 5px;outline:1px solid #68474a}
@@ -424,3 +426,22 @@ header{height:58px}footer{height:30px}
 button.owner{background:none;border:0;padding:0;font-size:16px;text-align:left}
 button.owner:hover{color:var(--gold);text-decoration:underline}
 @media(max-width:410px){#dashboard .summary button{padding:4px 5px;font-size:13px}}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+.modes button{gap:2px;padding:6px 3px;color:#ebd6c1;background:#261e2a;border-color:#5c4144}
+.modes svg{color:#e3ac71;width:15px;height:15px}
+.modes [aria-pressed=true]{background:#52343a;color:#ffe7ac;border-color:#edb66f}
+#journey{display:flex;position:absolute;left:50%;bottom:60px;transform:translateX(-50%);z-index:4;align-items:center;background:#1d1628f5;border:1px solid #c69660;box-shadow:0 3px 16px #08051699;border-radius:9px;padding:5px 7px;gap:6px;width:max-content;max-width:94%;color:#ffdda1}
+#routeText{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 5px}
+#journey button{padding:4px 8px}
+#journey #endTrail{font-size:19px;line-height:1}
+#buttons .actor.dimmed span{opacity:.28}
+.skyBook{border:1px solid #614653;border-radius:9px;background:#191627;overflow:hidden}
+#atlas{display:block;width:100%;height:auto;background:radial-gradient(ellipse at 27% 0%,#51345c,transparent 70%),linear-gradient(#141933,#21234a)}
+.skyBook>div{padding:10px 13px}
+.skyBook p{margin:4px 0 8px;color:#e9d6cc}
+.skyBook strong{color:var(--gold)}
+@media(max-width:420px){.modes svg{display:none}}
+.atlasWrap{position:relative}
+.starHit{position:absolute;transform:translate(-50%,-50%);width:18px;height:18px;padding:0;background:transparent;border:1px solid transparent;border-radius:50%}
+.starHit:hover,.starHit:focus-visible{border-color:#ffe5aa;box-shadow:0 0 10px #ffd38085;background:#ffd58126}
+#honours .starred{background:#50333a;box-shadow:inset 0 0 0 1px #f8c782}

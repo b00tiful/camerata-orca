@@ -1,6 +1,25 @@
 // UI strings and our own sample content only. No DOM scraping of user messages.
 globalThis.GuildText=(()=>{
   const en={
+    "Цепочка задач":"Task trail",
+    "Тихая комната":"Quiet room",
+    "Следующий":"Next",
+    "Остановить":"Stop",
+    "Нужен ответ":"Input needed",
+    "Нет связанных задач":"No linked tasks",
+    "Созвездие проекта":"Project constellation",
+    "Развитие поселения":"Settlement growth",
+    "Завершено":"Completed",
+    "Фонари":"Lanterns",
+    "Вымпелы":"Pennants",
+    "Памятник":"Monument",
+    "Показать на карте":"Show on map",
+    "Дальше":"Next unlock",
+    "Все украшения открыты":"All decorations unlocked",
+    "Следить за передачей задач между агентами":"Follow tasks from one agent to the next",
+    "Приглушить другие комнаты и звук":"Dim other rooms and mute ambient sound",
+    "Вернуться к оркестратору":"Return to the orchestrator",
+
   "Полка трофеев": "Trophy shelf",
   "За семь дней": "Last seven days",
   "Заверши задачу, чтобы получить первый трофей.": "Finish a task to earn your first trophy.",
@@ -314,6 +333,25 @@ globalThis.GuildText=(()=>{
   "Элио": "Elio"
 };
   const fr={
+    "Цепочка задач":"Parcours des tâches",
+    "Тихая комната":"Salle calme",
+    "Следующий":"Suivant",
+    "Остановить":"Arrêter",
+    "Нужен ответ":"Réponse attendue",
+    "Нет связанных задач":"Aucune tâche liée",
+    "Созвездие проекта":"Constellation du projet",
+    "Развитие поселения":"Évolution du village",
+    "Завершено":"Tâches terminées",
+    "Фонари":"Lanternes",
+    "Вымпелы":"Fanions",
+    "Памятник":"Monument",
+    "Показать на карте":"Voir sur la carte",
+    "Дальше":"Prochaine étape",
+    "Все украшения открыты":"Toutes les décorations sont débloquées",
+    "Следить за передачей задач между агентами":"Suivre les tâches d’un agent à l’autre",
+    "Приглушить другие комнаты и звук":"Assombrir les autres salles et couper le son ambiant",
+    "Вернуться к оркестратору":"Revenir à l’orchestrateur",
+
   "Полка трофеев": "Étagère à trophées",
   "За семь дней": "Sept derniers jours",
   "Заверши задачу, чтобы получить первый трофей.": "Termine une tâche pour obtenir ton premier trophée.",

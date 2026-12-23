@@ -3,7 +3,7 @@
 export function progressText(value:unknown):string{
   if(typeof value!=='string'||value.length>6000)return ''
   const text=value.trim()
-  if(!text||/https?:|www\.|password|secret|token|парол|ключ доступа|bearer|api[_-]?key|sk-|mot de passe|[\w/+-]{36,}|[\w.+-]+@\S+|[=<>\x00-\x08\x0e-\x1f\u202a-\u202e\u2066-\u2069]|\x60\x60\x60|(?:^|\s)(?:~?\/|[A-Z]:\\)|^[#$>]/im.test(text))return ''
+  if(!text||/https?:|www\.|password|secret|token|парол|ключ доступа|bearer|api[_-]?key|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+|sk-|mot de passe|(?:токен|секрет|приватный ключ|clé (?:secrète|api|privée))\s*:|BEGIN [A-Z ]*PRIVATE KEY|glpat-|\b\d{8,10}:[\w-]{30,}|\b[0-9a-f]{32}\b|[\w/+-]{36,}|[\w.+-]+@\S+|[=<>\x00-\x08\x0e-\x1f\u202a-\u202e\u2066-\u2069]|\x60\x60\x60|(?:^|\s)(?:~?\/|[A-Z]:\\)|^[#$>]/im.test(text))return ''
   return text.replace(/\s+/g,' ').slice(0,900)
 }
 

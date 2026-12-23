@@ -23,7 +23,8 @@ const RoomSource = (() => {
     if(!orca)return ()=>{};
     // One request at a time. Events that arrive meanwhile are applied on top of the
     // answer, so a busy team can neither starve the list nor be set back by it.
-    let timer,active=null,scope=new Set(),busy=false,again=false,moved=0,started=0,patches=[],notes={};
+    let timer,active=null,scope=new Set(),busy=false,again=false,moved=0,started=0,empty=false,patches=[],notes={};
+    let shown;const first=new Promise(done=>shown=done);
     const code=e=>String(e?.code||'error').slice(0,40);
     async function single(ctx){
       const {agents}=await orca.host.call('agents.list',{});
@@ -50,12 +51,14 @@ const RoomSource = (() => {
       const at=moved;
       try{
         const {room,warning='',code}=await read();
-        if(at===moved){
-          active=room||null;scope=new Set(room?.members||[]);
+        // One empty answer may only mean that Orca is between two projects. Ask again first.
+        if(at===moved&&!room&&active&&!empty)empty=again=true;
+        else if(at===moved){
+          empty=false;active=room||null;scope=new Set(room?.members||[]);
           for(const e of patches)patch(e);
-          notes={warning,code};receive({...notes,rooms:active?[active]:[]});
+          notes={warning,code};receive({...notes,rooms:active?[active]:[]});shown();
         }
-      }catch(e){if(at===moved)receive({error:'Не удалось получить статусы Orca. Проверь права панели.',code:code(e)})}
+      }catch(e){empty=false;if(at===moved){receive({error:'Не удалось получить статусы Orca. Проверь права панели.',code:code(e)});shown()}}
       busy=false;
       if(again||at!==moved)enqueue();
     }
@@ -68,11 +71,12 @@ const RoomSource = (() => {
       if(e.title!==undefined)row.title=e.title;
       if(e.state!==undefined&&row.state!==e.state)row.stateStartedAt=e.mainAgent?.stateStartedAt||e.stateStartedAt||null;
       if(e.mainAgent?.outcome==='failure')row.failure='turn-'+(e.mainAgent.stateStartedAt||e.receivedAt);
+      else if(e.state==='working'||e.mainAgent?.outcome==='success')row.failure='';
       if(e.state!==undefined)row.state=e.state;
       return true;
     }
     try{
-      orca.on('workspace.changed',()=>{moved++;clearTimeout(timer);timer=null;enqueue(140)});
+      orca.on('workspace.changed',()=>{moved++;scope=new Set();clearTimeout(timer);timer=null;enqueue(140)});
       orca.on('agent.status.changed',e=>{
         const from=[e.workspaceListId,e.workspaceId].filter(Boolean);
         if(scope.size&&from.length&&!from.some(id=>scope.has(id)))return;
@@ -82,7 +86,21 @@ const RoomSource = (() => {
       });
     }catch{receive({error:'Подписка Orca недоступна. Используй «Обновить».'})}
     setInterval(()=>{if(progress()&&!busy&&!timer)refresh()},6500);
-    refresh();return refresh;
+    // A .hearth file opens the live room. It reports ready once the first list is on the
+    // map: opening the file moves the focus, so the first answer may be thrown away.
+    if(orca.document?.onDidChange){
+      let initial=true,subscribed=false;
+      const ready=()=>{
+        if(subscribed)return;
+        subscribed=true;
+        orca.document.onDidChange(()=>{if(!initial)enqueue();initial=false});
+      };
+      // An off-screen editor may have no animation frames, and Orca waits five seconds.
+      first.then(()=>{requestAnimationFrame(()=>requestAnimationFrame(ready));setTimeout(ready,350)});
+      setTimeout(ready,4000);
+    }
+    refresh();
+    return refresh;
   }
   // Every answer is {lines} or {reason}: the viewer always says why it is empty.
   let reader,seq=0;

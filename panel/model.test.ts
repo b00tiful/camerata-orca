@@ -85,3 +85,123 @@ test('Each page balances the five districts, including shared leaders',()=>{
     assert.equal(new Set(rows.map((a:any)=>a.slot)).size,n)
   }
 })
+
+test('Gemini catalog variants and generated names survive dense teams',()=>{
+  for(const [i,room] of api.demoRooms().entries()){
+    const rows=api.roster(room,{})
+    assert.equal(rows.find((a:any)=>a.agent==='Gemini').model,['Gemini Neon','Gemini Carbon','Gemini Hydrogen'][i])
+    assert.ok(rows.every((a:any)=>!/[0-9]/.test(a.alias)))
+    assert.equal(new Set(rows.map((a:any)=>a.alias)).size,rows.length)
+  }
+  assert.equal(api.normalize([{model:'Gemini Pro',modelId:'gemini-4-neon'}])[0].model,'Gemini Neon')
+  assert.equal(api.normalize([{model:'Gemini Pro'}])[0].model,'Gemini Pro')
+  const agents=Array.from({length:64},(_,i)=>({id:String(i),alias:'Юна'}))
+  const rows=api.roster({agents},{})
+  assert.equal(new Set(rows.map((a:any)=>a.alias)).size,64)
+  assert.ok(rows.every((a:any)=>!/[0-9]/.test(a.alias)))
+})
+
+test('Auto seats stay stable, yield to actual links, and respect manual workstations',()=>{
+  const room={agents:['a','b','c'].map(id=>({id}))},settings:any={}
+  const pair=()=>api.roster(room,settings,true).filter((a:any)=>a.pinned).sort((a:any,b:any)=>a.slot-b.slot).map((a:any)=>a.id)
+  const first=pair();assert.equal(first.length,2)
+  room.agents.reverse();assert.deepEqual(pair(),first)
+  const third=room.agents.find(a=>!first.includes(a.id))!.id
+  Object.assign(room.agents.find(a=>a.id===first[0])!,{parentId:third})
+  assert.deepEqual(pair(),[third,first[0]])
+  settings.people={[api.hash(third)]:{place:9},[api.hash(first[0])]:{role:'crew'}}
+  assert.deepEqual(pair(),[first[1]])
+})
+
+test('Command seats survive partial snapshots, reordered projects and delayed session ids',()=>{
+  const roster=(agents:any[],settings:any)=>api.roster({agents:api.normalize(agents)},settings,true)
+  const settings:any={},home=[
+    {terminalId:'T1',sessionId:'S1',paneKey:'1'},
+    {terminalId:'T2',sessionId:'S2',parentPaneKey:'1'},
+    {terminalId:'T3',sessionId:'S3',title:'[role:typo]'}
+  ]
+  assert.deepEqual(roster(home,settings).map((a:any)=>a.slot).slice(0,2),[18,19])
+  // Only who covers in the meantime is noted. The seats themselves are not touched.
+  const seats=()=>JSON.stringify({...settings,command:{...settings.command,leadCover:undefined,aideCover:undefined}})
+  const saved=JSON.stringify(settings)
+  assert.equal(seats(),saved)
+  roster([],settings);roster([home[2]],settings)
+  assert.equal(seats(),saved)
+  const restored=JSON.parse(saved)
+  assert.equal(roster([{terminalId:'T2'}],restored)[0].role,'aide')
+  assert.equal(restored.command.aide,settings.command.aide)
+  const rows=roster([home[2],{terminalId:'T2'},{terminalId:'T1'}],restored)
+  assert.deepEqual(rows.map((a:any)=>a.role),[undefined,'aide','lead'])
+  assert.equal(roster(home,restored)[0].role,'lead')
+})
+
+test('The advisor covers for a missing lead before a reviewer does, and everybody returns to their seats',()=>{
+  const settings:any={people:{}}
+  const agents=api.normalize([
+    {sessionId:'lead',title:'Plan',state:'working',seatOrder:0},
+    {sessionId:'aide',title:'Build',state:'working',seatOrder:1},
+    {sessionId:'review',title:'Gemini · Рецензент',state:'waiting',seatOrder:2}])
+  const roles=(list:any[])=>api.roster({id:'r',agents:list},settings,true).map((a:any)=>a.role||'')
+  assert.deepEqual(roles(agents),['lead','aide',''])
+  const saved={...settings.command}
+  for(let i=0;i<3;i++)assert.deepEqual(roles(agents.slice(1)),['lead','aide'])
+  assert.equal(settings.command.lead,saved.lead)
+  assert.equal(settings.command.aide,saved.aide)
+  assert.deepEqual(roles(agents),['lead','aide',''])
+  // Alone at the desk the advisor stays the advisor.
+  assert.deepEqual(roles(agents.slice(1,2)),['aide'])
+  assert.deepEqual(roles(agents),['lead','aide',''])
+})
+
+test('Whoever covers for a leader who is gone for good keeps the seat in any order',()=>{
+  const settings:any={people:{}}
+  const team=(ids:string[])=>api.normalize(ids.map((sessionId,i)=>({sessionId,title:'Task '+sessionId,state:'working',seatOrder:i})))
+  const seat=(ids:string[],role:string)=>api.roster({id:'r',agents:team(ids)},settings,true).find((a:any)=>a.role===role)?.sessionId
+  assert.equal(seat(['lead','aide','x','y','z'],'lead'),'lead')
+  assert.equal(seat(['x','y','z','aide'],'lead'),'x')
+  for(const ids of [['z','y','aide','x'],['y','x','z','aide'],['aide','z','x','y']]){
+    assert.equal(seat(ids,'lead'),'x');assert.equal(seat(ids,'aide'),'aide')
+  }
+  assert.equal(seat(['x','y','aide','lead'],'lead'),'lead');assert.equal(settings.command.leadCover,undefined)
+  // What was noted never outlives its reason: an advisor left alone, a second reviewer, a new worker.
+  const titles:any={rev:'Gemini · Рецензент',rev2:'Claude · Reviewer'}
+  const after=(...steps:string[][])=>{
+    const book:any={people:{}};let rows:any[]=[]
+    for(const ids of steps)rows=api.roster({id:'r',agents:api.normalize(ids.map((sessionId,i)=>({sessionId,title:titles[sessionId]||'Task',state:'working',seatOrder:i})))},book,true)
+    return Object.fromEntries(rows.filter((a:any)=>a.role).map((a:any)=>[a.role,a.sessionId]))
+  }
+  const all=['lead','aide','rev']
+  assert.deepEqual(after(all,['aide','rev']),{lead:'aide',aide:'rev'})
+  assert.deepEqual(after(all,['aide','rev'],['aide']),{aide:'aide'})
+  assert.deepEqual(after(all,['lead','rev'],['lead','rev2','rev']),{lead:'lead',aide:'rev'})
+  assert.deepEqual(after(all,['lead','rev'],['lead','x','rev']),{lead:'lead',aide:'x'})
+  assert.deepEqual(after(all,['aide','rev'],['x','rev'],['rev','aide','lead']),{lead:'lead',aide:'aide'})
+})
+
+test('A new team starts with different trades',()=>{
+  const jobs=api.roster({id:'r',agents:api.normalize(['a','b','c','d','e'].map(sessionId=>({sessionId})))},{people:{}},true).map((a:any)=>a.job)
+  assert.equal(new Set(jobs).size,5)
+})
+
+test('Names, trades and seats do not depend on the order Orca lists the team in',()=>{
+  for(const n of [3,9,20,31]){
+    const settings:any={people:{}}
+    const raw=Array.from({length:n},(_,i)=>({sessionId:'team'+n+'-'+i,title:'Task '+i,state:'working',seatOrder:i}))
+    const look=(list:any[])=>Object.fromEntries(api.roster({id:'r',agents:api.normalize(list)},settings,true)
+      .map((a:any)=>[a.id,[a.alias,a.job,a.role||'',a.slot,a.page]]))
+    const first=look(raw)
+    assert.deepEqual(look([...raw].reverse()),first)
+    assert.deepEqual(look([...raw.slice(2),...raw.slice(0,2)]),first)
+    // Half of the branches are late: names and trades of the rest stay.
+    const half=look(raw.filter((_,i)=>i%2))
+    for(const id in half)assert.deepEqual(half[id].slice(0,2),first[id].slice(0,2))
+    assert.deepEqual(look(raw),first)
+    // A newcomer takes a free name, and nobody else is renamed.
+    const more=look([{sessionId:'new',title:'New',state:'working'},...raw])
+    assert.equal(new Set(Object.values(more).map((a:any)=>a[0])).size,n+1)
+    for(const id in first)assert.deepEqual(more[id].slice(0,2),first[id].slice(0,2))
+  }
+  const settings:any={people:{}}
+  for(let i=0;i<400;i++)api.roster({id:'r',agents:api.normalize([{sessionId:'x'+i,state:'working'}])},settings,true)
+  assert.ok(settings.crew.length<=120)
+})

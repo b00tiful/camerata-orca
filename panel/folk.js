@@ -194,10 +194,11 @@ globalThis.GuildFolk=(()=>{
   };
   const face={gardener:['#c26c58','#f1a675','#ffda9d'],lighter:['#853b37','#ae593f','#db8850'],fisher:['#b85936','#e28447','#ffb874'],keeper:['#b9705c','#e8ab84','#ffdcb0']};
   const white=['#8f86a3','#cfc6d8','#f3eef2','#ffffff'];
-  let K,tone;
+  let K,tone,shade=null;
   // Night and rain cool the clothes as they do for the crew.
   const cooled=new Map();
   function dye(c){
+    if(shade)c=GuildWeather.dye(c,shade);
     if(!tone)return c;
     const key=tone+c;let v=cooled.get(key);
     if(!v){const p=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)),[a,b]=[p(c),p(tone)];v='#'+a.map((n,i)=>round(n*.86+b[i]*.14).toString(16).padStart(2,'0')).join('');cooled.set(key,v)}
@@ -418,7 +419,8 @@ globalThis.GuildFolk=(()=>{
     const crew=scene?.folk,id=region==='lab'?2:region==='cave'?1:0,out=[];
     if(!crew)return out;
     const mood=scene.sky?.look(t),use=(x,y,fn)=>()=>{
-      K=kit;tone=mood==='night'?'#7560dd':mood==='rain'?'#468ada':'';
+      const out=['ground','water'].includes(HubWorld.anchors.cover?.(x,y));
+      K=kit;shade=out?GuildWeather.tint(scene.sky,t,x,y,.3):null;tone=out?'':mood==='night'?'#7560dd':mood==='rain'?'#468ada':'';
       const hidden=GuildPaths.behind(kit.g(),x,y,26,96);fn();if(hidden)kit.g().restore();
     };
     for(const one of crew.people){

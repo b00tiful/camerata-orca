@@ -76,6 +76,7 @@
         <button id="in" title="Приблизить" aria-label="Приблизить">+</button>
         <button id="home" title="В центр зала (Home)" aria-label="В центр зала"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6"/></svg></button>
       </div>
+      <div id="journey" data-ui hidden><span id="routeText" aria-live="polite"></span><button id="nextStop">Следующий</button><button id="endTrail" aria-label="Остановить" title="Остановить">×</button></div>
       <p id="empty" hidden></p>
     </section>
     <aside id="dashboard" aria-label="Дэшборд проекта">
@@ -91,6 +92,10 @@
         <button data-filter="working" aria-pressed="false"><b id="working">0</b>В работе</button>
         <button data-filter="waiting" aria-pressed="false"><b id="waiting">0</b>Ждут тебя</button>
         <button data-filter="done" aria-pressed="false"><b id="done">0</b>Отдых</button>
+      </div>
+      <div class="modes">
+        <button id="trail" aria-pressed="false" title="Следить за передачей задач между агентами"><svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="3"/><circle cx="19" cy="18" r="3"/><path d="M8 6h9a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h9"/></svg>Цепочка задач</button>
+        <button id="quiet" aria-pressed="false" title="Приглушить другие комнаты и звук"><svg viewBox="0 0 24 24"><path d="M4 11 12 3l8 8v10H4zM9 21V11h6v10"/></svg>Тихая комната</button>
       </div>
       <select id="cadence" aria-label="Частота реплик" title="Частота реплик"><option value="0">Реплики: часто</option><option value="25">Реплики: реже</option><option value="60">Реплики: редко</option></select>
       <div class="sectionTitle"><h2>Задачи</h2><button id="all">Все агенты</button></div>
@@ -122,6 +127,10 @@
 </dialog>
 <dialog id="cabinet" aria-labelledby="cabinetTitle">
   <div class="top"><h2 id="cabinetTitle">Полка трофеев</h2><button class="close" aria-label="Закрыть">×</button></div>
+  <div class="skyBook">
+    <div class="atlasWrap"><canvas id="atlas" width="640" height="176" role="img" aria-label="Созвездие проекта"></canvas><div id="starLinks"></div></div>
+    <div><strong>Развитие поселения</strong><p id="progressText"></p><button id="visitTown">Показать на карте</button></div>
+  </div>
   <p id="tally"></p><ol id="honours"></ol>
 </dialog>
 <dialog id="plan" aria-labelledby="planTitle">
@@ -197,6 +206,7 @@
 <script src="folk.js"></script>
 <script src="art.js"></script>
 <script src="bridge.js"></script>
+<script src="journey.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

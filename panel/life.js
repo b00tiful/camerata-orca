@@ -68,6 +68,16 @@ globalThis.GuildLife=(()=>{
   function visit(a,t,crowd){
     if(a.state!=='working')return;
     const trip=outing(a,t,crowd);if(trip)return trip;
+    // A second, shorter inspection opposite the normal outing. Keep the shared break schedule intact.
+    const drive=GuildPaths.tempo(a);
+    if(drive>1.1&&t>12){
+      const u=t-15*(a.slot%4)+360,n=Math.floor(u/60),p=u-60*n-48;
+      if(p>=0&&p<7&&n%6!==Math.floor(a.slot/4)&&(drive>1.3||n%3===0)){
+        const z=HubWorld.zone(...HubWorld.spots[a.slot]);
+        const stop=curio(a,z,n+100000,t,7-p,crowd,null);
+        if(stop)return stop;
+      }
+    }
     // The cook and the keeper have three stations each, and all of them are their workplace.
     if(a.job===6&&a.slot===8){
       const p=t%23;
@@ -93,7 +103,7 @@ globalThis.GuildLife=(()=>{
       this.team=team;
       this.lead=actors.find(a=>a.role==='lead');
       this.aide=actors.find(a=>a.role==='aide');
-      this.alert=team.some(a=>a.state==='waiting'||a.state==='blocked');
+      this.waiting=team.filter(a=>a.state==='waiting'||a.state==='blocked').length;this.alert=this.waiting>0;
       this.requests=this.requests.filter(r=>actors.some(a=>a.id===r.id));
       for(const a of team){
         const prev=this.known.get(a.id)||{};

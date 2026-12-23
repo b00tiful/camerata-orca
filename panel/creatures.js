@@ -3,8 +3,9 @@
 globalThis.GuildFauna=(()=>{
   const {sin,cos,PI,abs,round,max,min,floor}=Math;
   const ink='#271936',cream='#fff5ce',pink='#fa997b',sky='#97f5f9',sun='#ffca54';
-  let g;
-  function pixel(x,y,w,h,c){g.fillStyle=c;g.fillRect(round(x),round(y),round(w),round(h))}
+  let g,shade=null,heaven=null,now=0;
+  // Fur and feathers take the light of the hour, like the ground under them.
+  function pixel(x,y,w,h,c){g.fillStyle=shade?GuildWeather.dye(c,shade):c;g.fillRect(round(x),round(y),round(w),round(h))}
   function block(x,y,w,h,c,edge=ink){
     pixel(x+1,y,w-2,h,edge);pixel(x,y+1,w,h-2,edge);
     pixel(x+1,y+1,w-2,h-2,c);
@@ -211,15 +212,18 @@ globalThis.GuildFauna=(()=>{
     if(calm>.5){const w=11+round(t*3%5);pixel(-w,2,5,1,'#9cdff9');pixel(w-5,2,5,1,'#9cdff9');pixel(-4,4,9,1,'#6eabc8');return}
     pixel(-13,2,9,1,'#9cdff9');pixel(5,1,6,1,'#ade8da');pixel(-17,4,5,1,'#6eabc8');
   }
+  // These carry a light of their own.
+  const glows={firefly:1,phoenix:.8,sprite:.8,slime:.45,snowsprite:.45,robot:.35,drone:.35,moth:.3};
   function puppet(v,k,x,y,facing,z,t,speed=1,hop=0,nod=false,calm=0){
     if(!v.covers({x,y}))return;
+    shade=heaven?GuildWeather.tint(heaven,now,x,y,glows[k]||0):null;
     g.save();g.translate(round(x),round(y));g.scale(z*facing,z);
     if(land[k]){
       pixel(-9,0,18,2,'#200d3591');pixel(-6,2,12,1,'#270f3e70');
       g.translate(0,-round(hop));animal(k,t,speed,nod);
     }else if(wings[k])flier(k,t);
     else swimmer(k,t,calm);
-    g.restore();
+    g.restore();shade=null;
   }
   // Free grazing: a few steps to another spot along a bent line, then a rest of its own
   // length. A pure function of time, so nothing jumps when the map comes back into view.
@@ -394,7 +398,7 @@ globalThis.GuildFauna=(()=>{
   }
   const shore=[372,948]; // open bank between the pier and the hay
   function draw(ctx,v,t,theme,scene){
-    g=ctx;
+    g=ctx;heaven=scene?.sky;now=t;
     const region=theme==='cave'?1:theme==='lab'?2:0;
     const mood=scene?.sky?.look(t),night=mood==='night',rain=mood==='rain';
     if(v.covers({x:v.x,y:200})){
@@ -463,7 +467,7 @@ globalThis.GuildFauna=(()=>{
     return water[k]?[636,1030]:wings[k]?[1196,150]:[340,204];
   }
   function portrait(ctx,k,t){
-    g=ctx;
+    g=ctx;heaven=null;
     g.clearRect(0,0,104,74);
     const high=k==='stag'||k==='fawn'||k==='robot'||k==='ram';
     const height=wings[k]?37:water[k]?52:62;

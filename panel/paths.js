@@ -168,12 +168,21 @@ globalThis.GuildPaths=(()=>{
   }
   // One moment of walking. The pace breathes, a walk starts and ends softly, people stop
   // to look around and step aside for whoever comes towards them.
+  const rates=new Map(Object.entries({minimal:.78,low:.86,medium:1.04,high:1.18,xhigh:1.36,max:1.4,ultra:1.4}));
+  function tempo(one){
+    if(one.slot==null||!one.state)return 1;
+    if(one.state!=='working')return one.state==='done'?.78:.76;
+    const level=String(one.effort||'').toLowerCase();
+    return rates.get(level)||1;
+  }
   function walk(one,dt,pace,crowd=[]){
+    const drive=tempo(one);
+    pace*=drive;
     const s=gait(one),path=one.path;
     if(!path.length){s.v=0;s.halt=0;return}
     let rest=0,a=[one.x,one.y];for(const b of path){rest+=hypot(b[0]-a[0],b[1]-a[1]);a=b;if(rest>90)break}
     s.wait-=dt;s.dodge-=dt;s.halt-=dt;s.hail=max(0,(s.hail||0)-dt);
-    if(s.halt<=0&&s.wait<0&&rest>80&&s.v>pace*.6&&roll(one)<dt*.16){s.halt=.6+1.5*roll(one);s.wait=5+6*roll(one);s.look=roll(one)<.5?-1:1}
+    if(s.halt<=0&&s.wait<0&&rest>80&&s.v>pace*.6&&roll(one)<dt*.16/(drive*drive)){s.halt=.6+1.5*roll(one);s.wait=5+6*roll(one);s.look=roll(one)<.5?-1:1}
     if(s.dodge<0&&s.v>5&&rest>50)for(const o of crowd){
       if(o===one||o.x==null)continue;
       const u=o.x-one.x,v=o.y-one.y,ahead=u*s.hx+v*s.hy,side=s.hx*v-s.hy*u;
@@ -211,5 +220,5 @@ globalThis.GuildPaths=(()=>{
     return {t:T,idle:u>=a&&u<a+h,look:key(4)<.5?-1:1};
   }
   const glance=(t,seed)=>{const n=floor(t/1.7+seed*.37);return dice(seed,n,5)<.2?(dice(seed,n,6)<.5?-1:1):0};
-  return {free,settle,route,behind,shuffle,dice,roll,gait,stroll,walk,pulse,glance};
+  return {tempo,free,settle,route,behind,shuffle,dice,roll,gait,stroll,walk,pulse,glance};
 })();

@@ -87,8 +87,11 @@ test('Antigravity uses only the final length-delimited display label',()=>{
 
 test('Progress excludes tool calls, private records and secret-like output',async()=>{
   const {progressText,screenProgress}=await import('./progress')
-  for(const s of ['• Je vérifie le mot de passe','I am checking https://example.org','password: hidden','/home/test','Bearer something'])
+  for(const s of ['• Je vérifie le mot de passe','I am checking https://example.org','password: hidden','/home/test','Bearer something','Checking AKIA0000000000000000','eyJtemp.header.signature',
+    'Ключ: -----BEGIN OPENSSH PRIVATE KEY-----','glpat-abcdefghij0123456789','Бот 123456789:AAFabcdefghijklmnopqrstuvwxyz012345','Нашёл 0123456789abcdef0123456789abcdef','Токен: abc123','Clé secrète : abc','Приватный ключ: abc','Проверил статус:\n$ curl example'])
     assert.equal(progressText(s),'')
+  // Ordinary words about the work stay.
+  for(const s of ['Собрал архив 0.8.0: 63 файла.','Сжимаю контекст, чтобы сэкономить токены.','Проверяю фильтр секретов.','Потрачено токенов: 12k','Added a test for private key rejection.'])assert.equal(progressText(s),s)
   assert.equal(screenProgress(['$ uname','> user text','• Проверяю тесты.']),'Проверяю тесты.')
   assert.equal(screenProgress(['$ uname','> user text','• Read 42 files']),'')
   // Real screens: wrapped lines, tool lines with the same bullet, a queued prompt and the input box.

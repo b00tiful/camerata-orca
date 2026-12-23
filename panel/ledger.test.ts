@@ -21,3 +21,28 @@ test('A short observed task counts once, resumes across restarts, skips waits an
   assert.ok(ledger.prune(settings,now+8*86400000))
   assert.equal(settings.ledger.items.length,0)
 })
+
+import './journey.js'
+const map=(globalThis as any).HearthJourney
+test('An award keeps a local link and a lasting count without retaining the task',()=>{
+  const data:any={},now=1800000000000
+  const update=(state:string,dt:number)=>ledger.observe(data,[
+    {id:'sender',key:'a',state,job:1,title:'private plan'},
+    {id:'receiver',key:'b',parentId:'sender',state,job:2,title:'private branch'}
+  ],false,now+dt)
+  update('working',0);update('done',100);update('working',200);update('done',300)
+  assert.equal(data.ledger.completed,2)
+  const points=map.constellation(data.ledger.items)
+  assert.equal(points.length,2)
+  assert.equal(points.find((p:any)=>p.item.hero==='b').link.item.hero,'a')
+  assert.ok(!JSON.stringify(data).match(/private|sender|receiver/))
+  ledger.prune(data,now+8*86400000)
+  assert.equal(data.ledger.completed,2)
+  assert.equal(data.ledger.items.length,0)
+})
+test('Trail visits waiting children first, returns to the parent and handles broken data',()=>{
+  const team=[{id:'r',role:'lead'},{id:'a',parentId:'r'},{id:'b',parentId:'r',state:'waiting'},{id:'c',parentId:'b'}]
+  assert.deepEqual(map.itinerary(team,'c').map((s:any)=>s.id),['r','b','c','b','r','a','r'])
+  assert.deepEqual(map.itinerary([{id:'solo',parentId:'gone'}]),[])
+  assert.ok(map.itinerary([{id:'x',parentId:'y'},{id:'y',parentId:'x'}]).length<=3)
+})

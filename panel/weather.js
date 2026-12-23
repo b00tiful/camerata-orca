@@ -15,12 +15,33 @@ globalThis.GuildWeather=(()=>{
     return {mood:now[1],since:at-now[0],span:now[2],next:next[1],left:next[0]-at};
   }
   const noon={dusk:130,rain:1440,night:640,dawn:1056,day:1440}; // where a light chosen by hand stops the sky
+  // The light of the hour on something small that moves outdoors. Lamps near it warm it up again.
+  const hour={dusk:[1,.96,.93],rain:[.66,.74,.86],night:[.38,.44,.72],dawn:[.9,.88,.99],day:[1,1,1]},shades=new Map();
+  function tint(sky,t,x,y,keep=0){
+    if(!sky?.weight)return null;
+    const c=[0,0,0];for(const k in hour){const w=sky.weight(k,t);if(w)for(let i=0;i<3;i++)c[i]+=w*hour[k][i]}
+    const l=max(keep,(HubWorld.lightAt?.(x,y)||0)*.85),key=c.map((v,i)=>round(min(1,v+(1-v)*l*[1,.86,.62][i])*16));
+    if(key.every(v=>v>=15))return null;
+    const id=key.join();let known=shades.get(id);
+    if(!known&&shades.size>240)shades.clear();
+    if(!known)shades.set(id,known=Object.assign(new Map(),{by:key.map(v=>v/16)}));
+    return known;
+  }
+  function dye(c,shade){
+    if(!shade)return c;
+    let v=shade.get(c);
+    if(!v){v='#'+[1,3,5].map((k,i)=>round(parseInt(c.slice(k,k+2),16)*shade.by[i]).toString(16).padStart(2,'0')).join('')+c.slice(7);shade.set(c,v)}
+    return v;
+  }
   // Distance offsets the phase: the same gust moves from tree to tree. Between two
   // gusts the air is nearly still for longer than the gust itself lasts.
   function wind(x,t){
     const p=t-.0042*x,swell=.5+.5*sin(p*.37);
     return .1+.13*sin(p*.43)+.09*sin(p*1.12+1.8)+.04*sin(p*2.43)+.82*swell**5;
   }
+  // The window shows more than the map: above and below it, or to its sides.
+  const HALF=HubWorld.width/2;
+  const beyondMap=v=>!!v&&((v.reach||0)>0||v.w/v.scale>HubWorld.width+1);
   const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
   const wipe=c=>{if(c&&'width' in c){c.width=1;c.height=1}};
   function pour(px,w,h){
@@ -32,7 +53,7 @@ globalThis.GuildWeather=(()=>{
   // milliseconds, then two finished pictures fade into each other.
   class Sky{
     constructor(shift=Date.now()/1000%CYCLE){
-      this.mood='dusk';this.mode='auto';this.start=0;this.span=2;this.from='dusk';this.shift=shift;this.land={};
+      this.mood='dusk';this.mode='auto';this.start=0;this.span=2;this.from='dusk';this.shift=shift;this.land={};this.wanted=[];this.figures=null;
     }
     get fading(){return !!this.old}
     clock(t){return this.shift+t}
@@ -45,7 +66,7 @@ globalThis.GuildWeather=(()=>{
     // The light that prevails right now, for things that know only one at a time.
     look(t){return this.mix(t)<.5?this.from:this.mood}
     // Everything still in motion comes to rest, as a paused scene needs it.
-    finish(){this.settle();this.live=false}
+    finish(){this.settle();this.live=false;if(this.unfold!==undefined)this.unfold=-9;for(const l of Object.values(this.land))l.fresh=false}
     settle(){
       if(this.old){wipe(this.old);this.old=null}
       GuildGrove.drop(this.oldPlants);this.oldPlants=null;
@@ -69,7 +90,7 @@ globalThis.GuildWeather=(()=>{
     }
     clear(){
       for(const l of Object.values(this.land)){wipe(l.now);wipe(l.old)}
-      wipe(this.mask);this.land={};this.mask=this.stock=this.job=null;this.unfold=undefined;
+      wipe(this.mask);wipe(this.haze);this.land={};this.haze=this.mask=this.stock=this.job=this.asked=null;this.unfold=undefined;
     }
     // The next light goes over the present one. What the map shows now is kept to fade from.
     turn(map,mood,t,span){
@@ -101,16 +122,16 @@ globalThis.GuildWeather=(()=>{
       const c=canvas(l.now.width,l.now.height),g=c.getContext('2d');
       g.drawImage(l.old,0,0);g.globalAlpha=this.phase(l,t);g.drawImage(l.now,0,0);wipe(l.old);wipe(l.now);l.now=c;l.old=null;
     }
-    phase(l,t){return l.old?ease(clip((t-l.start)/l.span)):1}
+    phase(l,t){return l.old||l.fresh?ease(clip((t-l.start)/l.span)):1}
     // Strips that are ready take over. One that comes late fades in by itself.
     settleLand(t){
       const parts=this.stock?.mood===this.mood?this.stock.parts:null;if(!parts)return false;
       let news=false;
       for(const name of HubWorld.layers||[])if(parts[name]){
-        const [,,w,h]=HubWorld.extent(name),l=this.land[name],late=t-this.start>1,now=pour(parts[name],w,h);
+        const [,,w,h]=HubWorld.extent(name),l=this.land[name],late=t-this.start>1,fresh=!l&&this.live&&this.unfold!==undefined,now=pour(parts[name],w,h);
         delete parts[name];news=true;
         if(l)this.flatten(l,t);
-        this.land[name]={now,old:l?.now||null,mood:this.mood,start:late?t:this.start,span:late?2:this.span};
+        this.land[name]={now,old:l?.now||null,fresh,mood:this.mood,start:late||fresh?t:this.start,span:late||fresh?2:this.span};
         if(l&&!this.old&&!this.live)this.land[name].old=null;
       }
       return news;
@@ -122,15 +143,27 @@ globalThis.GuildWeather=(()=>{
         const f=HubWorld.foliage();if(f)stock.leaves={...f,crowns:f.crowns.map(c=>({...c}))};
         stock.parts.map=px;yield;
       }
-      for(const name of HubWorld.layers){
+      // What the window shows right now comes first.
+      for(const left=new Set(this.wanted);left.size;){
+        const rest=[...left],name=rest.find(n=>n!=='aside'&&this.seen(n))||rest.find(n=>this.seen(n))||rest[0];left.delete(name);
         if(this.land[name]?.mood===stock.mood)continue;
         const [,,w,h]=HubWorld.extent(name),px=new Uint32Array(w*h);
         yield* HubWorld.bake(name,stock.mood,px);stock.parts[name]=px;yield;
       }
     }
-    get ready(){return !!HubWorld.layers&&HubWorld.layers.every(n=>this.land[n]?.mood===this.mood)}
+    // The strips that this window can ever show. A strip that the shape of the window rules out is let go.
+    ask(v){
+      if(v)this.view=v;
+      if(!v||v.w===this.asked?.[0]&&v.h===this.asked[1]&&this.region===this.asked[2])return;
+      this.asked=[v.w,v.h,this.region];this.wanted=HubWorld.need?.(v)||[];
+      for(const n of Object.keys(this.land))if(!this.wanted.includes(n)){wipe(this.land[n].now);wipe(this.land[n].old);delete this.land[n]}
+    }
+    seen(name){return !!this.view&&beyondMap(this.view)&&this.tiles(name,this.view).length>0}
+    // The window can open. The woods beside the map take longest and fade in by themselves.
+    get whole(){return this.wanted.length>0&&this.wanted.every(n=>this.land[n]||n==='aside'||!this.seen(n))}
+    get ready(){return this.wanted.length>0&&this.wanted.every(n=>this.land[n]?.mood===this.mood)}
     order(mood){
-      if(this.stock?.mood===mood&&this.stock.region===this.region)return;
+      if(this.stock?.mood===mood&&this.stock.region===this.region&&(this.job||mood!==this.mood||this.ready))return;
       this.stock={mood,region:this.region,parts:{}};this.job=HubWorld.ready?.()?this.bake(this.stock,this.region):null;
     }
     work(budget,t){
@@ -141,15 +174,15 @@ globalThis.GuildWeather=(()=>{
     // One step of the running sky. Tells what has to be drawn again.
     advance(map,t,v){
       if(!this.region)return null;
-      this.live=true;
-      const far=(v?.reach||0)>0,news={label:false,thumb:false};let paint=false;
+      this.live=true;this.ask(v);
+      const far=beyondMap(v),news={label:false,thumb:false};let paint=false;
       if(this.mode==='auto'&&!this.old){
         const now=plan(this.clock(t));
         if(now.mood!==this.mood){this.turn(map,now.mood,t,max(2,now.span-now.since));news.label=news.thumb=paint=true;this.shown=t}
         else if(this.ready&&now.left<45)this.order(now.next);
       }
-      if(!this.ready&&this.stock?.mood!==this.mood)this.order(this.mood);
-      if(this.job&&this.work(far&&!this.ready?22:4,t)&&far)paint=true;
+      if(!this.ready&&!this.job)this.order(this.mood);
+      if(this.job&&this.work(far&&!this.ready?this.whole&&!this.seen('aside')?16:30:4,t)&&far)paint=true;
       if(this.old){
         const p=this.mix(t),pause=this.span>4?.5:0;
         if(p>=1){this.settle();news.thumb=paint=true}
@@ -157,7 +190,7 @@ globalThis.GuildWeather=(()=>{
         if(!(t-this.thumbed<(pause?12:.25))){this.thumbed=t;news.thumb=true}
       }
       if(far){
-        if(this.unfold!==undefined&&t-this.unfold<1.8||Object.values(this.land).some(l=>l.old))paint=true;
+        if(this.unfold!==undefined&&t-this.unfold<1.8||Object.values(this.land).some(l=>l.old||l.fresh&&t-l.start<l.span+.1))paint=true;
         else if(!(t-this.moved<2)){this.moved=t;paint=true}
       }
       return paint||news.label||news.thumb?news:null;
@@ -174,17 +207,17 @@ globalThis.GuildWeather=(()=>{
       return this.between;
     }
     paint(g,map,v,t){
-      const p=this.mix(t),far=(v.reach||0)>0&&!!HubWorld.layers;
+      this.ask(v);const p=this.mix(t),far=beyondMap(v)&&!!HubWorld.layers;
       if(p>=1&&this.old)this.settle();
       if(far&&!this.live&&!this.ready){this.order(this.mood);this.work(Infinity,t)}
-      if(!far)this.unfold=undefined;else if(this.unfold===undefined&&this.ready)this.unfold=this.live?t:-9;
+      if(!far){this.unfold=undefined;if(this.deep){wipe(this.deep);this.deep=null}}else if(this.unfold===undefined&&this.whole)this.unfold=this.live?t:-9;
       g.save();
       g.imageSmoothingEnabled=v.scale<1;
       g.clearRect(0,0,v.w,v.h);
       const rect=[v.tx,v.ty,map.width*v.scale,map.height*v.scale];
       if(this.old){g.drawImage(this.old,...rect);g.globalAlpha=p}
       g.drawImage(map,...rect);g.globalAlpha=1;
-      if(far){this.around(g,map,v,t);this.dissolve(g,v,map.width*v.scale)}
+      if(far)this.around(g,map,v,t);
       // Delicate burn at the corners, never over actors or the interface.
       if(v.zoom>.6){
         g.scale(v.w,v.h);
@@ -194,68 +227,103 @@ globalThis.GuildWeather=(()=>{
       }
       g.restore();
     }
-    // Narrower than the window the world has no hard sides: they fade into the dark.
-    dissolve(g,v,width){
-      if(v.w-width<24||v.w<2)return;
-      const n=min(90,(v.w-width)*.4,width*.12);
-      g.save();g.globalCompositeOperation='destination-out';
-      for(const [x,dir] of [[v.tx,1],[v.tx+width,-1]]){
-        const side=g.createLinearGradient(x,0,x+dir*n,0);side.addColorStop(0,'#000000');side.addColorStop(.35,'#000000a0');side.addColorStop(1,'#00000000');
-        g.fillStyle=side;g.fillRect(dir>0?x-1:x-n,0,n+1,v.h);
-      }
-      g.restore();
-    }
     // How far a strip lags behind or runs ahead of the map in this view.
     drift(name,v){
       const [,,,,k]=HubWorld.extent(name);
-      return [name==='sky'?0:round(k*(v.x-HubWorld.width/2)),round(k*(v.y-(k>0?v.top:v.low)))];
+      return [k===.26?0:round(k*(v.x-HubWorld.width/2)),round(k*(v.y-(k>0?v.top:v.low)))];
     }
-    lay(g,name,v,t){
-      const l=this.land[name];if(!l)return;
-      const [x,y,w,h]=HubWorld.extent(name),[dx,dy]=this.drift(name,v),s=v.scale,top=v.ty+(y+dy)*s;
-      if(top>v.h||top+h*s<0)return;
-      const at=[v.tx+(x+dx)*s,top,w*s,h*s];
-      if(l.old){g.drawImage(l.old,...at);g.globalAlpha=this.phase(l,t)}
-      g.drawImage(l.now,...at);g.globalAlpha=1;
-    }
-    frame(g,v){g.beginPath();g.rect(v.tx,0,HubWorld.width*v.scale,v.h);g.clip()}
-    // The sky band of the map itself gives way to the deep sky as the view opens.
-    around(g,map,v,t){
-      const {width:W,height:H,beyond:{north,south},dome}=HubWorld,s=v.scale,open=ease(clip(((t-(this.unfold??t))/1.6)));
-      g.save();this.frame(g,v);
-      if(v.ty>0||v.reach>0){
-        // Mountains stand behind the edge of the map, so the band is drawn once more on a sheet of its own.
-        const deep=this.deep||=canvas(1,1),dpr=g.canvas?.width?g.canvas.width/v.w:1,h=max(1,min(v.h,v.ty+dome*s));
-        const cw=round(v.w*dpr),ch=max(1,round(h*dpr));if(deep.width!==cw||deep.height<ch){deep.width=cw;deep.height=ch}
-        const d=deep.getContext('2d');d.setTransform?.(dpr,0,0,dpr,0,0);d.clearRect(0,0,v.w,deep.height/dpr);d.imageSmoothingEnabled=s<1;
-        if(h>1&&this.land.sky){
-          const top=this.zenith(t);d.fillStyle=top;d.fillRect(0,0,v.w,h);
-          this.lay(d,'sky',v,t);this.orbs(d,v,t);this.lay(d,'far',v,t);this.lay(d,'near',v,t);
-          // Cut out what the map covers, all but its open sky.
-          d.globalCompositeOperation='destination-out';
-          this.mask||=pour(this.solid(),W,dome);
-          d.drawImage(this.mask,v.tx,v.ty,W*s,dome*s);
-          d.globalCompositeOperation='source-over';
-          this.lay(d,'brow',v,t);
-          g.globalAlpha=clip(v.reach*5);g.drawImage(deep,0,0,cw,ch,0,0,cw/dpr,ch/dpr);g.globalAlpha=1;
+    // Every repeat of a strip that the window shows, as [x, y] of its corner in the world. The sky goes
+    // on upwards and the open lake downwards, each row pushed aside so that nothing stands in columns.
+    // The map keeps its own place in the row of woods beside it.
+    tiles(name,v){
+      const [x,y,w,h,,step]=HubWorld.extent(name),[dx,dy]=this.drift(name,v),s=v.scale,out=[],up=name==='vault'?-h:name==='deep'?h:0;
+      for(let row=0;row<40;row++){
+        const Y=y+dy+row*up,top=v.ty+Y*s;if(up<0?top+h*s<=0:top>=v.h)break;
+        if(top<v.h&&top+h*s>0){
+          const X=x+dx+(up?row*577%step:0);
+          if(!step)out.push([X,Y]);
+          else for(let n=floor((-v.tx/s-X-w)/step)+1;v.tx+(X+n*step)*s<v.w;n++)if(name!=='aside'||n!==-1)out.push([X+n*step,Y]);
         }
+        if(!up)break;
       }
-      if(v.ty+(H-72)*s<v.h&&this.land.low){
-        g.globalAlpha=1;const end=v.ty+(H+south)*s;
-        if(end<v.h){g.fillStyle=this.depth||'#0d1f42';g.fillRect(v.tx,end-1,W*s,v.h-end+1)}
-        g.save();g.beginPath();g.rect(v.tx,v.ty+(H-72)*s,W*s,v.h);g.clip();
-        g.globalAlpha=clip(v.reach*5);this.lay(g,'low',v,t);this.lay(g,'reef',v,t);g.restore();
+      return out;
+    }
+    // Neighbours share a whole device pixel at their border, so no hairline shows between them.
+    lay(g,name,v,t,alpha=1){
+      const l=this.land[name];if(!l)return;
+      const [,,w,h]=HubWorld.extent(name),s=v.scale,d=this.dpr||1,at=q=>round(q*d)/d,p=this.phase(l,t);
+      for(const [x,y] of this.tiles(name,v)){
+        const a=at(v.tx+x*s),b=at(v.ty+y*s),r=at(v.tx+(x+w)*s)-a,c=at(v.ty+(y+h)*s)-b;
+        g.globalAlpha=alpha;
+        if(l.old){g.drawImage(l.old,a,b,r,c);g.globalAlpha=alpha*p}else if(l.fresh)g.globalAlpha=alpha*p;
+        g.drawImage(l.now,a,b,r,c);
       }
-      // Mist lies over the unknown land and draws back when the view opens for the first time.
-      if(open<1)for(const [edge,dir,far] of [[0,-1,north],[H,1,south]]){
-        const y=v.ty+(edge+dir*far*1.25*open)*s,b=y+dir*130*s,out=dir<0?0:v.h;
-        const fog=g.createLinearGradient(0,y,0,b);fog.addColorStop(0,'#17112b00');fog.addColorStop(1,'#17112b');
-        g.fillStyle=fog;const from=min(y,out),to=max(y,out);if(to>from)g.fillRect(v.tx,from,W*s,to-from);
+      g.globalAlpha=1;
+    }
+    // A place in the sky, given in pixels of the world, on the screen and back.
+    spot(v,x,y){const [dx,dy]=this.drift('sky',v);return [v.tx+(x+dx)*v.scale,v.ty+(y+dy)*v.scale]}
+    at(v,x,y){const [dx,dy]=this.drift('sky',v);return [(x-v.tx)/v.scale-dx,(y-v.ty)/v.scale-dy]}
+    starlight(t){return min(1,this.weight('night',t)+.45*(this.weight('dusk',t)+this.weight('dawn',t))+.1*(this.weight('day',t)+this.weight('rain',t)))}
+    // Whatever the window shows past the map: the sky and the peaks above, woods to both sides,
+    // the lake below. The sky band of the map itself gives way to the deep sky as the view opens.
+    around(g,map,v,t){
+      const {width:W,height:H,beyond:{north,south},dome}=HubWorld,s=v.scale,open=ease(clip((t-(this.unfold??t))/1.1));
+      const far=max(clip((v.reach||0)*5),clip((v.w/s-W)/24)),show=open*far,dpr=this.dpr=g.canvas?.width?g.canvas.width/v.w:1,left=v.tx,right=v.tx+W*s;
+      g.save();
+      if(open<1||!this.ready||Object.values(this.land).some(l=>l.fresh&&this.phase(l,t)<1)){
+        // The haze leaves exactly as fast as the land comes, also where both are still faint.
+        g.globalAlpha=open<1?far*(1-open)/(1-show):far;this.fog(g,map,v);g.globalAlpha=1;
       }
+      const h=min(v.h,v.ty+dome*s);
+      if(h>1&&this.land.sky){
+        // Mountains stand behind the edge of the map, so the band is drawn once more on a sheet of its own.
+        const deep=this.deep||=canvas(1,1),cw=round(v.w*dpr),ch=max(1,round(h*dpr));if(deep.width!==cw||deep.height<ch){deep.width=cw;deep.height=ch}
+        const d=deep.getContext('2d');d.setTransform?.(dpr,0,0,dpr,0,0);d.clearRect(0,0,v.w,deep.height/dpr);d.imageSmoothingEnabled=s<1;
+        this.lay(d,'vault',v,t);this.lay(d,'sky',v,t);
+        if(this.figures){
+          const [ox,oy]=this.spot(v,0,0);d.save();d.translate(ox,oy);d.scale(s,s);
+          this.figures(d,{x:-ox/s,y:-oy/s,w:v.w/s,h:max(0,oy/s)},t,this.starlight(t));d.restore();
+        }
+        this.orbs(d,v,t);for(const n of ['far','near','roof'])this.lay(d,n,v,t);
+        // Cut out what the map covers, all but its open sky.
+        d.globalCompositeOperation='destination-out';
+        this.mask||=pour(this.solid(),W,dome);
+        d.drawImage(this.mask,v.tx,v.ty,W*s,dome*s);
+        d.globalCompositeOperation='source-over';
+        this.lay(d,'brow',v,t);
+        g.globalAlpha=show;g.drawImage(deep,0,0,cw,ch,0,0,cw/dpr,ch/dpr);g.globalAlpha=1;
+      }
+      const edge=v.ty+(H-72)*s;
+      if(edge<v.h&&this.land.low){
+        g.save();g.beginPath();g.rect(0,edge,v.w,v.h-edge);g.clip();
+        this.lay(g,'deep',v,t,show);this.lay(g,'low',v,t,show);g.restore();
+      }
+      this.lay(g,'aside',v,t,show);
+      if(edge<v.h)this.lay(g,'reef',v,t,show);
+      // The settlement stays the brightest place: the land grows a little darker with the distance.
+      const dusk=(x,y,X,Y,a,b,w,q)=>{if(w<2||q<2)return;const f=g.createLinearGradient(x,y,X,Y);f.addColorStop(0,'#120c2600');f.addColorStop(1,'#120c2662');g.fillStyle=f;g.fillRect(a,b,w,q)};
+      dusk(left,0,left-1100*s,0,0,0,left,v.h);dusk(right,0,right+1100*s,0,right,0,v.w-right,v.h);
+      const low=v.ty+(H+south)*s,top=v.ty-north*s;dusk(0,low,0,low+1100*s,0,low,v.w,v.h-low);dusk(0,top,0,top-1100*s,0,0,v.w,top);
       g.restore();
     }
+    // Until the land is painted, a haze in the colours of the map's own edges lies there instead of a void.
+    fog(g,map,v){
+      const n=4,m=5,W=map.width*v.scale,H=map.height*v.scale,key=this.region+this.mood;
+      if(this.haze?.key!==key){
+        wipe(this.haze);const c=this.haze=canvas(n,m),k=c.getContext('2d');c.key=key;
+        k.imageSmoothingEnabled=true;const tiny=canvas(1,1),q=tiny.getContext('2d');q.imageSmoothingEnabled=true;
+        for(let w=map.width>>1,from=map;w>=n;w>>=2){const o=canvas(w,max(m,round(w*.75)));o.getContext('2d').drawImage(from,0,0,o.width,o.height);if(from!==map)wipe(from);from=o;if(w>>2<n){k.drawImage(o,0,0,n,m);q.drawImage(o,0,0,1,1);wipe(o)}}
+        // One tone for the whole haze, with a trace of what stands at each edge.
+        k.globalAlpha=.6;k.drawImage(tiny,0,0,n,m);k.globalAlpha=1;k.fillStyle='#17112b59';k.fillRect(0,0,n,m);
+      }
+      const x=[0,v.tx,v.tx+W,v.w],y=[0,v.ty,v.ty+H,v.h],smooth=g.imageSmoothingEnabled;g.imageSmoothingEnabled=true;
+      for(let j=0;j<3;j++)for(let i=0;i<3;i++){
+        const w=x[i+1]-x[i],h=y[j+1]-y[j];if(i===1&&j===1||w<=0||h<=0)continue;
+        g.drawImage(this.haze,i===2?n-1:0,j===2?m-1:0,i===1?n:1,j===1?m:1,x[i],y[j],w,h);
+      }
+      g.imageSmoothingEnabled=smooth;
+    }
     solid(){const c=HubWorld.crest(),to=new Uint32Array(c.length);for(let i=0;i<c.length;i++)if(!c[i])to[i]=0xff000000;return to}
-    zenith(){return this.region==='cave'?'#0a0818':this.weight('day',this.shown??this.start)>.5?'#22497f':'#0d0b22'}
     // The sun and the moon go round once in a cycle and set behind the peaks.
     orbs(g,v,t){
       if(this.region==='cave')return;
@@ -423,7 +491,8 @@ globalThis.GuildWeather=(()=>{
     for(const s of [-1,1])for(let i=0;i<23;i++){
       const k=i*31+s*7,ax=x+s*(42+sin(k*3.86)*9)+dx*1.2+wind(x,t)*2;
       const ay=y-27+cos(k*.48)*12+sin(t+k)*1.6;
-      box(g,ax,ay,4,3,region==='cave'?'#c28aed':region==='lab'?'#79ffcd':i%2?'#ffae32':'#d45135');
+      const leaf=region==='cave'?['#8a5cc4','#c28aed']:region==='lab'?['#2f9c9c','#79ffcd']:s>0?['#d98a26','#ffc94a']:['#a83a2c','#ef7a3c'];
+      box(g,ax,ay,3,2,leaf[0]);box(g,ax+(i&1),ay-1,2,2,leaf[1]);
     }
     g.restore();
     const sun=1-min(1,rain+night);
@@ -446,29 +515,63 @@ globalThis.GuildWeather=(()=>{
     }
     g.globalAlpha=1;
   }
+  // Open water between the shore and the islands: x and the y of a boat below the map.
+  const lane=[[-768,212],[-590,222],[-420,232],[-190,242],[84,226],[330,202],[450,206],[566,224],[870,242],[1010,240],[1180,202],[1330,188],[1480,198],[1560,216],[1840,224],[2150,240],[2304,212]];
+  function fairway(x){const i=max(1,lane.findIndex(p=>p[0]>=x)),[a,b]=lane[i-1],[c,d]=lane[i],k=ease(clip((x-a)/(c-a)));return b+(d-b)*k}
+  let sheet;
+  // A boat on the lake. It is painted on a sheet of its own, from which the islands in front take their share,
+  // so a sail passes behind the crowns and never over them.
+  function sail(g,sky,x,y,p,show,night,isles){
+    const c=sheet||=canvas(72,64),b=c.getContext('2d'),X=round(x),Y=round(y),[cloth,stripe]=p;
+    b.globalCompositeOperation='source-over';b.clearRect(0,0,72,64);b.save();b.translate(34,48);
+    box(b,-17,2,36,2,'#0c1c3880');box(b,-16,-4,33,5,outline);box(b,-15,-5,31,4,'#8a4a34');box(b,-15,-5,31,1,'#e0955c');box(b,-13,-1,27,2,'#5d2f33');
+    box(b,-1,-34,2,30,'#5d3a33');for(let j=0;j<26;j++){const w=round(3+j*.62);box(b,2,-33+j,w,1,j%7<2?stripe:cream);box(b,-3-round(w*.55),-29+round(j*.9),round(w*.55),1,cloth)}
+    if(night>.02){b.globalAlpha=night*.62;b.globalCompositeOperation='source-atop';box(b,-34,-48,72,64,'#16204c');b.globalAlpha=1;b.globalCompositeOperation='source-over'}
+    box(b,14,-11,3,5,spark);b.restore();
+    const reef=sky.land.reef?.now,[ox,oy]=HubWorld.extent('reef');let lamp=1;
+    if(reef){
+      b.globalCompositeOperation='destination-out';
+      for(const [u,w,r] of isles)if(w>Y&&abs(u-X)<r*1.25+40){
+        const l=max(X-34,round(u-r*1.25)),e=min(X+38,round(u+r*1.25));if(e<=l)continue;
+        b.drawImage(reef,l-ox,Y-48-oy,e-l,64,l-X+34,0,e-l,64);if(X+15>l&&X+15<e)lamp=.35;
+      }
+      b.globalCompositeOperation='source-over';
+    }
+    g.globalAlpha=show;g.drawImage(c,X-34,Y-48);g.globalAlpha=1;
+    feather(g,X+15,Y-9,18,16,'#ffb44f',show*lamp*(.25+.35*night));
+    for(let j=1;j<5;j++){g.globalAlpha=show*.5*(1-j/5);box(g,X-16-j*9,Y+3+j,7,1,'#dbffff')}g.globalAlpha=1;
+  }
   // Life beyond the map: only a few slow things, drawn when the view is wide enough to see them.
-  function beyond(g,v,t,sky,region){
-    const {width:W,height:H,beyond:{north,south}}=HubWorld,night=sky.weight('night',t),rain=sky.weight('rain',t),light=1-min(1,night+rain);
-    const [,y0]=v.toWorld(0,0),[,y1]=v.toWorld(0,v.h),cave=region==='cave',lab=region==='lab',show=clip(v.reach*2-.4)*clip((t-(sky.unfold??t)-.8)/1);
+  function beyond(g,v,t,sky,region,scene){
+    const {width:W,height:H,beyond:{north,south}}=HubWorld,night=sky.weight('night',t),rain=sky.weight('rain',t),light=1-min(1,night+rain),wide=v.w/v.scale>W+1;
+    const [x0,y0]=v.toWorld(0,0),[x1,y1]=v.toWorld(v.w,v.h),cave=region==='cave',lab=region==='lab',show=max(clip(v.reach*2-.4),wide?1:0)*clip((t-(sky.unfold??t)-.8)/1);
     if(show<=0)return;
-    const own=(name,fn)=>{const o=HubWorld.strip(name)?.own;if(!o)return;const [dx,dy]=sky.drift(name,v);g.save();g.translate(dx,dy);fn(o);g.restore()};
-    const live=o=>{
-      for(const [x,y,s] of o.smoke)for(let j=0;j<4;j++){const p=(t*.22+j*.25+x*.01)%1;feather(g,x+sin(t+p*6+x)*3+wind(x,t)*p*10,y-p*30*s,4+p*9*s,4+8*s,'#fff3ce',show*.34*(1-p))}
-      for(const [x,y,r,c,kind] of o.lamps)feather(g,x,y,r*.7,r*.7,kind==='screen'?'#55faff':kind==='crystal'?'#d39aff':'#ff992d',show*(.16+.14*night+.05*sin(t*2.3+x)));
+    const L=min(0,x0),R=max(W,x1),span=R-L,every=(from,step,fn)=>{for(let n=floor((L-from)/step);from+n*step<R;n++)fn(from+n*step,n)};
+    // A strip and all of its repeats, each in its own coordinates.
+    const own=(name,fn)=>{
+      const o=HubWorld.strip(name)?.own;if(!o||!sky.land[name])return;const [ox,oy]=HubWorld.extent(name);
+      for(const [x,y] of sky.tiles(name,v)){g.save();g.translate(x-ox,y-oy);fn(o,v.tx+(x-ox)*v.scale);g.restore()}
     };
-    g.save();g.beginPath();g.rect(0,y0,W,y1-y0);g.clip();
-    if(y0<60){
-      g.save();g.beginPath();g.rect(0,y0,W,60-y0);g.clip();
+    const live=(o,left)=>{
+      const seen=x=>{const u=left+x*v.scale;return u>-60&&u<v.w+60};
+      for(const [x,y,s] of o.smoke)if(seen(x))for(let j=0;j<4;j++){const p=(t*.22+j*.25+x*.01)%1;feather(g,x+sin(t+p*6+x)*3+wind(x,t)*p*10,y-p*30*s,4+p*9*s,4+8*s,'#fff3ce',show*.34*(1-p))}
+      for(const [x,y,r,c,kind] of o.lamps)if(seen(x))feather(g,x,y,r*.7,r*.7,kind==='screen'?'#55faff':kind==='crystal'?'#d39aff':'#ff992d',show*(.16+.14*night+.05*sin(t*2.3+x)));
+    };
+    const field=(x,y,w,h,fn)=>{if(w<=0||h<=0)return;g.save();g.beginPath();g.rect(x,y,w,h);g.clip();fn();g.restore()};
+    field(L,y0,span,y1-y0,()=>{
+    if(y0<60)field(L,y0,span,60-y0,()=>{
       own('near',live);
       if(cave){
+        own('roof',live);if(y0<-north)own('vault',live);
         for(let i=0;i<9;i++){ // bats leave in loose groups
           const p=(t*.021+i*.013+floor(i/3)*.31)%1,x=W*(1.1-1.2*p)+sin(t*1.3+i*2)*26,y=-150-floor(i/3)*62+sin(t*.9+i)*24,w=3+abs(sin(t*9+i*1.7))*5;
           g.globalAlpha=show*.9;box(g,x-1,y,3,3,'#0a0716');box(g,x-w,y-abs(sin(t*9+i*1.7))*3,w,2,'#0a0716');box(g,x+2,y-abs(sin(t*9+i*1.7))*3,w,2,'#0a0716');
         }
         for(let i=0;i<14;i++){const p=(t*.35+i*.37)%3;if(p>1)continue;const x=(i*317+90)%W,y=-250+(i*53)%90+p*p*230;g.globalAlpha=show*(1-p*.6);box(g,x,y,1,3,'#9ef3e8')}
       }else{
-        for(let i=0;i<4;i++){ // low clouds pass in front of the peaks
-          const n=70+i*18,x=((t*(3.2+i*.9)+i*470)%(W+300))-150,y=-210+i*46+sin(i*5)*20,c=night>.5?'#8d9fd8':rain>.5?'#aab6c6':sky.weight('day',t)>.5?'#ffffff':'#ffe0cf';
+        const n=min(9,round(4*span/W));
+        for(let i=0;i<n;i++){ // low clouds pass in front of the peaks
+          const n=70+i%4*18,x=L+((t*(3.2+i%4*.9)+i*470)%(span+300))-150,y=-210+i%4*46+sin(i*5)*20,c=night>.5?'#8d9fd8':rain>.5?'#aab6c6':sky.weight('day',t)>.5?'#ffffff':'#ffe0cf';
           for(let j=0;j<5;j++)feather(g,x+(j-2)*n*.42,y+abs(j-2)*4,n*.42,15-abs(j-2)*3,c,show*(.5-.16*night));
         }
         if(light>.3)for(let f=0;f<2;f++){ // two skeins of birds
@@ -484,40 +587,52 @@ globalThis.GuildWeather=(()=>{
           box(g,x-9,y-2,20,5,'#16334f');box(g,x-8,y-2,18,3,'#d5e9ee');box(g,x+3,y-5,7,3,'#8fb4c6');box(g,x-6,y-1,4,1,'#6fe0ee');feather(g,x+14,y,12+3*sin(t*20),4,'#74f4ff',.8);if(t%1<.2)feather(g,x-9,y,8,8,'#ff6d6d',.9);
         }
       }
-      g.globalAlpha=1;g.restore();
+      g.globalAlpha=1;
+    });
+    if(wide){
+      // The woods beside the map: smoke over the roofs, light in the windows, glitter on the river.
+      for(const [a,w] of [[L,-L],[W,R-W]])field(a,0,w,H+south,()=>{
+        own('aside',live);
+        if(y1>970&&y0<1080)every(a+17,34,(x,n)=>{
+          const y=990+(n*n*13+n*29)%68,p=(n*.271+t*.46+90)%1;if(x>a+w)return;
+          if(rain>.2&&n%2)ring(g,x,y,p,11);else if(p>.5){g.globalAlpha=show*.8;box(g,x,y,round(sin((p-.5)*6.28)*9)+1,1,night>.5?'#ffd687a6':'#b7f1ef90')}
+        });
+      });
     }
     if(y1>H){
-      own('low',o=>{g.save();g.beginPath();g.rect(0,H,W,south);g.clip();live(o);g.restore()});
-      g.save();g.beginPath();g.rect(0,H+118,W,south+200);g.clip();
-      for(let i=0;i<120;i++){ // glitter and rain on the open lake
-        const x=(i*197+31+sin(t+i)*3)%W,y=H+126+(i*61)%(south-120),p=(i*.271+t*.4)%1;
-        if(rain>.2&&i%2)ring(g,x,y,p,12);
-        else if(p>.5){g.globalAlpha=show*.7;box(g,x,y,round(sin((p-.5)*6.28)*13)+1,1,night>.5?'#a9c8ff':light>.5&&!cave&&!lab?'#fff0c4':'#c4f6f2')}
-      }
-      g.globalAlpha=1;g.restore();
-      own('reef',o=>{
-        live(o);
-        // The lighthouse turns slowly. Its beam is a soft wedge, brightest in the dark.
-        const lx=238,ly=HubWorld.height+152,q=t*.42,k=show*(.12+.4*night+.2*rain+.12*(cave?1:0));
-        for(const turn of [0,PI]){
-          const a=cos(q+turn),b=sin(q+turn)*.34,n=430,x=lx+a*n,y=ly+b*n+30;
-          const beam=g.createRadialGradient(lx,ly,4,lx,ly,n);beam.addColorStop(0,'#fff3c0');beam.addColorStop(.35,'#ffe9a870');beam.addColorStop(1,'#ffe9a800');
-          g.globalAlpha=k;g.fillStyle=beam;g.beginPath();g.moveTo(lx,ly-3);g.lineTo(x-b*150,y+a*46);g.lineTo(x+b*150,y-a*46);g.closePath();g.fill();
+      field(0,H,W,south,()=>own('low',live));
+      field(L,H+118,span,max(south+200,y1-H-118),()=>{
+        const n=min(420,round(120*span/W*max(1,(y1-H-120)/(south-120)))),deep=max(south-120,y1-H-126);
+        for(let i=0;i<n;i++){ // glitter and rain on the open lake
+          const x=L+(i*197+31+sin(t+i)*3)%span,y=H+126+(i*61+floor(i/40)*23)%deep,p=(i*.271+t*.4)%1;
+          if(rain>.2&&i%2)ring(g,x,y,p,12);
+          else if(p>.5){g.globalAlpha=show*.7;box(g,x,y,round(sin((p-.5)*6.28)*13)+1,1,night>.5?'#a9c8ff':light>.5&&!cave&&!lab?'#fff0c4':'#c4f6f2')}
         }
-        feather(g,lx,ly,26,26,'#fff0b0',show*(.5+.3*night+.2*max(0,sin(q*2))));g.globalAlpha=1;
-        // Two boats cross the lake between the islands.
-        for(let i=0;i<2;i++){
-          const p=(t*.0065+i*.55)%1,dir=i?-1:1,x=W*(i?1.06-1.12*p:-.06+1.12*p),y=H+206+i*158+sin(t*1.1+i*2)*1.5;
-          g.save();g.translate(round(x),round(y));g.scale(dir,1);g.globalAlpha=show;
-          box(g,-17,2,36,2,'#0c1c3880');box(g,-16,-4,33,5,outline);box(g,-15,-5,31,4,'#8a4a34');box(g,-15,-5,31,1,'#e0955c');box(g,-13,-1,27,2,'#5d2f33');
-          box(g,-1,-34,2,30,'#5d3a33');for(let j=0;j<26;j++){const w=round(3+j*.62);box(g,2,-33+j,w,1,j%7<2?(lab?'#7fe6e6':cave?'#e59bff':'#e8674f'):cream);box(g,-3-round(w*.55),-29+j*.9,round(w*.55),1,'#f3d9a8')}
-          box(g,14,-11,3,5,spark);g.restore();feather(g,x+15*dir,y-9,18,16,'#ffb44f',show*(.25+.35*night));
-          for(let j=1;j<5;j++){g.globalAlpha=show*.5*(1-j/5);box(g,x-dir*(16+j*9),y+3+j,7,1,'#dbffff')}g.globalAlpha=1;
+        g.globalAlpha=1;
+      });
+      if(y1>H+south)own('deep',live);
+      own('reef',(o,left)=>{
+        for(let i=0;i<2;i++){ // two boats on the same way, half a lap apart
+          const p=(t*.0034+i*.5+.18)%1,x=-HALF+2*W*p,u=left+x*v.scale;if(u<-60||u>v.w+60)continue;
+          sail(g,sky,x,H+fairway(x)+sin(t*1.1+i*2)*1.4,lab?['#d9f3ee','#7fe6e6']:cave?['#e6cdf6','#e59bff']:['#f3d9a8','#e8674f'],show*min(1,p*30,(1-p)*30),night,o.sites.isle||[]);
+        }
+        live(o,left);
+        // The signal fire on its cairn. It burns higher and warmer while somebody waits for an answer.
+        for(const [x,y] of o.sites.beacon||[]){
+          sky.wait=(sky.wait||0)+(min(1,(scene?.waiting||0)/3+(scene?.waiting?.55:0))-(sky.wait||0))*.03;
+          const w=sky.wait,k=.5+.5*sin(t*1.9),hot=cave?'#9ef3e8':lab?'#8df2ff':'#ffb35c';
+          feather(g,x,y-31,(30+26*w)*(1+.05*k),(28+24*w)*(1+.05*k),w>.3?'#ffb35c':hot,show*(.3+.22*night+.12*rain+.2*w+.06*k));
+          if(!cave&&!lab)for(let j=0;j<6;j++){const p=(t*.95+j*.17)%1;g.globalAlpha=show*(1-p);box(g,x-4+(j*5)%9+sin(t*3+j)*1.5,y-30-p*(11+9*w),2,2,p<.35?'#fff3a0':p<.7?'#ffb534':'#f77522')}
+          for(let j=0;j<5;j++){g.globalAlpha=show*(.16+.2*night+.16*w)*(1-j/6);box(g,x-7+j+sin(t*1.6+j)*2,H+318+j*5,13-j*2,1,hot)}
+          g.globalAlpha=1;
         }
       });
     }
-    if(rain>.01)for(const [a,b] of [[max(y0,-north),0],[H,min(y1,H+south)]])if(b>a&&!cave)for(let i=0;i<6;i++)rainLines(g,t+i*.42,i*280,a,280,b-a,30,rain*show*.5,.18*wind(i*280,t));
-    g.restore();
+    if(rain>.01&&!cave){
+      const cells=(a,b,c,d)=>{if(c>a&&d>b)field(a,b,c-a,d-b,()=>{for(let i=floor(a/280);i*280<c;i++)rainLines(g,t+(i&7)*.42,i*280,b,280,d-b,round(30*max(1,(d-b)/400)),rain*show*.5,.18*wind(i*280,t))})};
+      cells(L,max(y0,-900),R,0);cells(L,H,R,min(y1,H+900));if(wide){cells(L,max(0,y0),0,min(H,y1));cells(W,max(0,y0),R,min(H,y1))}
+    }
+    });
   }
   function animate(g,v,t,scene,region){
     const sky=scene?.sky;
@@ -527,7 +642,7 @@ globalThis.GuildWeather=(()=>{
     const cover=a.cover||((x,y)=>y<295||y>790?'ground':'floor');
     const [x0,y0]=v.toWorld(0,0),[x1,y1]=v.toWorld(v.w,v.h);
     const x=max(0,x0),y=max(0,y0),w=min(1536,x1)-x,h=min(1152,y1)-y;
-    if((v.reach||0)>.05&&sky.ready)beyond(g,v,t,sky,region);
+    if((v.reach>.05||beyondMap(v))&&sky.unfold!==undefined)beyond(g,v,t,sky,region,scene);
     g.save();g.beginPath();g.rect(0,0,1536,1152);g.clip();
     ripple(g,t,v,a,rain,night);falls(g,v,t,a);
     const seen=(u,b,r,d)=>u<x+w&&u+r>x&&b<y+h&&b+d>y,day=sky.weight('day',t),dawn=sky.weight('dawn',t);
@@ -619,5 +734,5 @@ globalThis.GuildWeather=(()=>{
     }
     g.restore();
   }
-  return {Sky,wind,names,animate,plan,CYCLE};
+  return {tint,dye,Sky,wind,names,animate,plan,CYCLE};
 })();

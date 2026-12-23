@@ -163,7 +163,7 @@ const Atelier = (() => {
     if(typeof document==='undefined'){paintPerson(a,t,p);return}
     const step=p.walk?round(2*sin(p.phase??t*13)):0;
     const bob=round(.65*sin(t*3+a.seed)),blink=blinks(a,t);
-    const key=[Hall.encode(a.look),a.gaze,a.back,a.tint,step,bob,blink,p.left,p.right,p.bend,!!p.walk,!!p.sit,round(sin(t*2)*1.5)].join('|');
+    const key=[Hall.encode(a.look),a.gaze,a.back,a.tint,step,bob,blink,p.deskArm,p.left,p.right,p.bend,!!p.walk,!!p.sit,round(sin(t*2)*1.5)].join('|');
     let layer=poses.get(key);
     if(!layer){
       if(!atlasPage){
@@ -217,6 +217,8 @@ const Atelier = (() => {
       r(-6,-8,13,2,'#552535');if(!a.back){r(-1,-8,3,2,gold);r(0,-8,1,1,ivory)}
       pill(-7,-17,15,4,D[0]);r(-5,-16,11,2,D[2]);r(-4,-16,8,1,D[3]);if(!a.back)r(0,-15,2,2,gold);
       for(const s of [-1,1]){
+        // The inner arm is painted in front of the desk, along with its tool.
+        if(s===p.deskArm)continue;
         const target=s<0?p.left:p.right;
         const [x,y]=target||[s*9,-8+s*step];
         const dx=round((s*7+x)/2),dy=round((-13+y)/2)+1;
@@ -549,9 +551,9 @@ const Atelier = (() => {
     }
   }
   // Desk duets and the six couriers use the same animation clock as the crew.
-  function meeting(t,scene){
+  function meeting(t,scene,region){
     if(!scene.lead&&!scene.aide)return;
-    const plan=Math.floor(t/8)%6,beat=(t%8)/8,q=Math.sin(beat*Math.PI);
+    const plan=Math.floor(t/8)%9,beat=(t%8)/8,q=Math.sin(beat*Math.PI);
     const mail=scene.mail,d=mail?t-mail.at:9;
     const left=scene.lead?.state==='working'&&!scene.lead.away,right=scene.aide?.state==='working'&&!scene.aide.away;
     const tour=mail&&d<4.85,stamp=tour&&!mail.back&&d<1.4;
@@ -570,16 +572,24 @@ const Atelier = (() => {
         const a=dir===-1?scene.lead:scene.aide;
         const u=GuildLife.clamp((beat-(dir>0?.06:0))*1.3);
         const reach=sin(Math.PI*u);
-        const x=a.x-dir*(11+reach*(plan%2?18:11)),y=490-4*reach;
-        line(a.x-dir*7,488,x,y,ink,9);line(a.x-dir*7,488,x,y,dyes[a.look.dye][2],6);
+        const x=a.x-dir*(13+reach*(plan%2?13:9)),y=494-4*reach+sin(beat*25)*1.5;
+        const arm=dyes[a.look.dye],sx=a.x-dir*9,sy=486+round((1-cos((t-(dir>0?.43:0))*1.57))*(dir<0?1:1.55))*1.5;
+        const ex=sx-dir*4,ey=sy+5;
+        for(const [width,c] of [[10,ink],[7,arm[1]],[3,arm[2]]]){
+          limb(sx,sy,ex,ey,c,width);limb(ex,ey,x,y,c,width);
+        }
+        r(x+dir*3-1,y-3,2,6,gold);
         pill(x-4,y-4,8,8,ink);pill(x-3,y-3,6,6,skins[a.look.skin][2]);
-        if(stamp&&dir===-1){
-          const z=493-12*Math.abs(sin(d*3.85));
+        if(stamp&&mail.sender===a.id){
+          const z=y+6-3*Math.abs(sin(d*3.85));
           pill(x-4,z-8,9,9,ink);pill(x-3,z-7,7,5,'#d54b3d');r(x-6,z,13,3,gold);
           if(d>.8)circle(x,z+2,1+(d-.8)*24,1+(d-.8)*8,null,'#fff9b5');
         }else if(dir===-1){
-          const px=768+14*sin(beat*tau),py=479-6*reach;
-          line(x,y,px,py,ink,3);line(x,y,px,py,gold,1.4);sparkle(px,py,ivory,2);
+          const px=x+6+round(sin(beat*28)*2),py=y+6;
+          const nib=region==='lab'?ice:region==='cave'?'#e6acff':gold;
+          line(x-5,y-8,px,py,ink,4);line(x-5,y-8,px,py,nib,2);
+          if(region==='guild')for(let j=0;j<5;j++)r(x-8+j,y-12+j,3,2,ivory);
+          sparkle(px,py,nib,2);
         }else{
           const lx=x-7,ly=y-12+sin(t*4);
           line(x,y,lx,ly,gold,2);circle(lx,ly,6,6,'#58faff6a',ink,3);circle(lx,ly,6,6,null,gold);
@@ -589,7 +599,28 @@ const Atelier = (() => {
     }
     if(!left||!right||tour||beat>.85)return;
     const x=767,y=473-11*q;
-    if(plan===0||plan===2){
+    if(plan>=6){
+      const signal=region==='cave'?'#e9a1ff':region==='lab'?ice:gold;
+      if(plan===6){
+        // Plot a bearing. Two needles agree just before the dial sinks.
+        circle(x,y,12,7,'#271d3b',signal);
+        for(const d of [-1,1])line(x,y,x+d*10*cos(beat*5),y+d*6*sin(beat*5),d<0?signal:ivory,2);
+        sparkle(x,y,ivory,2);
+      }else if(plan===7){
+        // Pass a sealed slip for countersigning.
+        const u=x-15+30*GuildLife.clamp(beat*1.5),v=490-8*q;
+        pill(u-9,v-6,19,13,ink);r(u-8,v-5,17,10,ivory);
+        for(let j=0;j<3;j++)r(u-6,v-3+j*2,7-j,1,'#895144');
+        if(beat>.4){pill(u+1,v-1,5,5,'#bd423b');sparkle(u+3,v,signal,2)}
+      }else{
+        // Align the two halves of a folding seal.
+        for(const d of [-1,1]){
+          const u=x+d*(3+10*(1-q));
+          pill(u-3,y-8,7,16,ink);r(u-2,y-6,5,12,d<0?signal:ivory);
+        }
+        if(q>.88)sparkle(x,y,signal,6);
+      }
+    }else if(plan===0||plan===2){
       for(const side of [-1,1]){
         if(plan===0&&beat>.58&&side===1)continue;
         const col=side<0?gold:ice,l=side*14*cos(beat*Math.PI);
@@ -922,8 +953,8 @@ const Atelier = (() => {
         const beat=t-(side<0?.43:0),busy=a.state==='working';
         const wave=busy&&scene?.mail?.sender===a.id&&t-scene.mail.at<1.65;
         const bend=busy?round((1-cos(beat*1.57))*(side===1?1:1.55)):0;
-        local(0,0,2.6,.025*side*bend,()=>person(a,t,{bend,
-          right:[13,wave?-26:-14+round(sin(beat*4)*3)],left:[-13,-14+round(sin(beat*3)*4)]}));
+        local(0,0,2.6,.025*side*bend,()=>person(a,t,{bend,deskArm:busy?side:0,
+          right:[12,wave?-23:-10+round(sin(beat*3)*2)],left:[-12,wave?-23:-10+round(sin(beat*3)*2)]}));
         if(a.state!=='working')bubble(a.state,t);
         return;
       }
@@ -1026,47 +1057,72 @@ const Atelier = (() => {
       });
     });
   }
-  function atlas(t,scene){
+  function atlas(t,scene,region){
     const {lerp,clamp}=GuildLife;
     const phase=t%18, toss=phase>=9&&phase<12;
     local(766,526,1,0,()=>{
-      circle(0,2,81,14,'#1b123482');
-      for(const x of [-63,-51,47,59]){
-        pill(x,-10,9,18,ink);r(x+2,-9,5,14,'#824231');r(x+2,0,5,2,gold);
+      const lab=region==='lab',cave=region==='cave';
+      const [base,edge,top,trim,lamp]=lab?['#19334c','#43567a','#233d54','#9fc9de',ice]:
+        cave?['#302340','#604565','#4b314d','#c492af','#eca8ff']:['#542333','#ad5333','#a55632',gold,'#a7f8bc'];
+      circle(0,2,90,15,'#1b123482');
+      for(const x of [-77,-65,59,71]){
+        pill(x,-10,10,18,ink);r(x+2,-9,6,14,base);r(x+2,0,6,2,trim);
       }
-      pill(-72,-28,144,28,ink);pill(-70,-25,140,23,'#542333');
-      for(let j=-64;j<60;j+=22){
-        pill(j,-14,18,9,'#ad5333');r(j+1,-13,16,6,'#753128');r(j+7,-11,5,2,gold);
+      pill(-84,-28,168,28,ink);pill(-82,-25,164,23,base);
+      for(let j=-76;j<=56;j+=22){
+        pill(j,-14,19,10,edge);r(j+1,-13,17,7,base);
+        if(lab){
+          for(let i=0;i<4;i++)r(j+3+i*3,-11,2,3,i<2+sin(t*2+j)?lamp:edge);
+        }else if(cave){
+          for(let i=-2;i<=2;i++)r(j+8-Math.abs(i),-9+i,3+Math.abs(i)*2,1,i<0?lamp:trim);
+        }else{r(j+7,-11,5,2,gold);r(j+9,-10,1,3,trim)}
       }
-      pill(-76,-33,152,17,ink);r(-74,-31,148,13,'#ed964c');r(-74,-30,148,10,'#b75e34');
-      r(-72,-28,144,1,'#d77b39');r(-72,-25,144,1,'#d77b39');r(-73,-18,146,1,gold);
-      for(const j of [-69,64]){r(j,-19,5,17,ink);r(j+1,-20,3,16,gold);r(j+2,-18,1,13,'#a65732')}
-      // Folded plans, ink well, brass dividers and an illuminated route.
-      for(let j=0;j<3;j++){pill(-54-j,-30-j*2,22,11,ink);r(-53-j,-29-j*2,20,9,ivory)}
-      for(let j=0;j<3;j++)r(-52,-32+2*j,7+j*2,1,'#a36842');
-      pill(-64,-35,7,9,ink);r(-63,-32,5,3,'#824eb9');
-      line(-43,-31,-31+sin(8*t)*2,-44+sin(6*t),ink,3);line(-43,-32,-32+sin(8*t)*2,-44+sin(6*t),gold,1.5);
-      cup(55,-26,t);
-      pill(-29,-33,66,20,ink);r(-28,-32,64,18,'#c48849');r(-26,-32,60,16,'#ffdf98');
-      for(let j=0;j<50;j++)r(j-22,-25+sin(j*.4)*3,2,3,'#76a67e');
-      for(const x of [-24,30]){r(x,-34,4,21,'#e19c4e');r(x+1,-34,2,20,ivory)}
-      const offset=sin(t*2)*2;
-      light(1,-35,39,'#6effe969');
-      for(let i=0;i<3;i++){
-        const xx=[-16,3,21][i], yy=[-33,-43,-36][i]+offset;
-        if(i)line(i===1?-16:3,(i===1?-33:-43)+offset,xx,yy,ice,1);
-        line(xx,-23,xx,yy,'#60ffda89',1);
-        sparkle(xx,yy,Math.floor(t)%3===i?gold:ice,3);
+      pill(-88,-34,176,18,ink);r(-86,-32,172,14,edge);r(-85,-31,170,11,top);
+      r(-84,-31,168,1,trim);r(-85,-19,170,1,trim);
+      for(const j of [-82,77]){r(j,-19,5,17,ink);r(j+1,-20,3,16,trim);r(j+2,-18,1,13,edge)}
+      pill(-35,-33,72,18,ink);r(-33,-32,68,15,lab?'#112437':cave?'#362342':'#ffdf98');
+      if(lab){
+        // A scanning table with two banks of keys.
+        for(let j=-30;j<34;j+=6)r(j,-31,1,13,'#32506a');
+        for(let j=-30;j<32;j+=3)r(j,-24+sin(j*.36)*3,2,2,ice);
+        r(round(sin(t)*29),-31,2,13,ivory);
+        for(const x of [-69,45]){
+          pill(x,-31,24,11,ink);
+          for(let j=0;j<12;j++)r(x+2+(j%6)*3,-29+Math.floor(j/6)*4,2,2,j===Math.floor(t*4)%12?ice:trim);
+        }
+      }else if(cave){
+        for(const x of [-56,56]){
+          pill(x-10,-28,21,9,ink);
+          for(let j=-2;j<=2;j++){
+            const h=14-3*Math.abs(j)+round(sin(t*2+j));
+            r(x+4*j,-25-h,4,h,base);r(x+4*j,-24-h,2,h-2,lamp);r(x+4*j,-25-h,1,3,ivory);
+          }
+        }
+        for(let j=-2;j<=2;j++)circle(j*12,-25,5,3,null,j===round(sin(t)*2)?ivory:trim);
+      }else{
+        for(let j=0;j<3;j++){pill(-60-j,-30-j*2,22,11,ink);r(-59-j,-29-j*2,20,9,ivory)}
+        for(let j=0;j<3;j++)r(-58,-32+2*j,7+j*2,1,'#a36842');
+        pill(-74,-35,7,9,ink);r(-73,-32,5,3,'#824eb9');cup(57,-26,t);
+        for(let j=0;j<50;j++)r(j-22,-25+sin(j*.4)*3,2,3,'#76a67e');
+        for(const x of [-30,29]){r(x,-34,4,18,'#e19c4e');r(x+1,-34,2,17,ivory)}
+      }
+      // Projection is stowed when the pair are using a physical instrument.
+      if(Math.floor(t/8)%9<3&&(scene.lead||scene.aide)){
+        light(1,-35,34,lamp+'56');
+        for(let j=0;j<3;j++){
+          const x=j*16-16,y=-33-8*(j%2)+sin(t*2)*2;
+          line(x,-23,x,y,lamp+'ad',1);sparkle(x,y,j===Math.floor(t)%3?ivory:lamp,3);
+        }
       }
     });
-    meeting(t,scene);
+    meeting(t,scene,region);
     if(!scene.lead||scene.lead.state!=='working'||scene.lead.away)return;
-    const binX=878-24*sin(clamp((phase-8.7)/3)*Math.PI);
+    const binX=884-18*sin(clamp((phase-8.7)/3)*Math.PI);
     bot(binX,531,t,'bin',phase>10.3&&phase<11.6);
     if(toss&&phase<10.4){
       const p=clamp((phase-9)/1.4);
       const y=lerp(483,497,p)-82*4*p*(1-p);
-      local(lerp(730,854,p),y,1,p*14,()=>{
+      local(lerp(730,866,p),y,1,p*14,()=>{
         pill(-5,-5,11,10,ink);pill(-4,-4,9,8,ivory);r(-1,-4,2,5,'#d49c67');r(-3,1,4,1,'#bc7847');
       });
     }
@@ -1268,11 +1324,12 @@ const Atelier = (() => {
     if(view.covers({x:210,y:645}))queue.push([692,()=>kitchen(t,actors.find(a=>a.slot===8&&a.state==='working'))]);
     if(scene){
       if(globalThis.GuildTrophies&&view.covers({x:1066,y:380}))queue.push([404.5,()=>GuildTrophies.shelf(kit,scene,t,region,actors)]);
-      if(view.covers({x:768,y:500}))queue.push([526,()=>atlas(t,scene)]);
+      if(view.covers({x:768,y:500}))queue.push([526,()=>atlas(t,scene,region)]);
       if(view.covers({x:662,y:440}))queue.push([470.5,()=>GuildCurios.board(kit,t,scene,region,hairs)]);
       if(view.covers(scene.waiter))queue.push([scene.waiter.y,()=>bot(scene.waiter.x,scene.waiter.y,t,'serve',!!scene.delivery)]);
     }
     if(scene?.folk)queue.push(...GuildFolk.layers(kit,scene,t,region,view));
+    if(globalThis.GuildVillage)queue.push(...GuildVillage.layers(kit,scene,t,region,view));
     for(const [,show] of queue.sort((a,b)=>a[0]-b[0]))show();
     if(scene){
       courier(scene,t,actors);

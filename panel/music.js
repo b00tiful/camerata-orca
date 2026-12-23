@@ -4,12 +4,16 @@ globalThis.HearthSound=class {
   close(){this.ctx?.close();this.ctx=null;this.layers=null;this.out=null}
   pause(){if(this.ctx?.state==='running')this.ctx.suspend()}
   resume(){if(this.ctx?.state==='suspended')this.ctx.resume()}
+  quiet(value){
+    this.muted=value;
+    if(this.out)this.out.gain.setTargetAtTime(value?0:.25,this.ctx.currentTime,.15);
+  }
   async toggle(){
     if(this.ctx)return this.close();
     const c=this.ctx=new (window.AudioContext||window.webkitAudioContext)();
     await c.resume();
     if(c!==this.ctx)return;
-    this.out=c.createGain();this.out.gain.value=.25;this.out.connect(c.destination);
+    this.out=c.createGain();this.out.gain.value=this.muted?0:.25;this.out.connect(c.destination);
     const buffer=c.createBuffer(1,3*c.sampleRate,c.sampleRate),data=buffer.getChannelData(0);
     for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
     this.layers=[220,2400].map(freq=>{

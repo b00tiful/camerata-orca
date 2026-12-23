@@ -70,7 +70,9 @@ export default function activate(orca:OrcaWorkerApi){
       const batch=await Promise.all(active.slice(i,i+5).map(async w=>{
         try{
           const data=await call('agents.list',{workspaceId:w.id})
-          return data.agents.map(a=>({...a,workspace:w.id,branch:short(w.branch)||(grouped?w.name:'')}))
+          const order=new Map<string,number>()
+          if(w.id===home.id)ctx.terminals?.forEach((term:any,i:number)=>order.set(term.id,i))
+          return data.agents.map(a=>({...a,seatOrder:a.terminalId?order.get(a.terminalId):undefined,workspace:w.id,branch:short(w.branch)||(grouped?w.name:'')}))
         }catch(e:any){missing++;codes.add(String(e?.code||'error'));return []}
       }))
       for(const a of batch.flat()){
@@ -82,12 +84,16 @@ export default function activate(orca:OrcaWorkerApi){
     }
     if(missing)orca.log('agents.list failed for '+missing+' workspaces: '+[...codes].join(', '))
     if(missing&&missing===active.length)throw fail([...codes][0],'No workspace answered')
-    if((home.hostId||'local')==='local'&&!signal.aborted)
-      await Promise.all(agents.map(async a=>Object.assign(a,await sessionFacts(a.agent,a.sessionId))))
+    // Bound concurrent local log reads even with several pages of agents.
+    async function each(batch:any[],fn:(agent:any)=>Promise<unknown>){
+      for(let i=0;i<batch.length&&!signal.aborted;i+=4)await Promise.all(batch.slice(i,i+4).map(fn))
+    }
+    if((home.hostId||'local')==='local')
+      await each(agents,async a=>Object.assign(a,await sessionFacts(a.agent,a.sessionId)))
     const show=input?.progress===true&&!signal.aborted
     const local=(home.hostId||'local')==='local'
     const busy=show&&local?agents.filter(a=>a.state==='working'):[],logged=new Map<any,Line|null>()
-    await Promise.all(busy.map(async a=>logged.set(a,await lastProgress(a.agent,a.sessionId).catch(()=>null))))
+    await each(busy,async a=>logged.set(a,await lastProgress(a.agent,a.sessionId).catch(()=>null)))
     // One screen at a time, in turn. A remark counts from the moment it was first seen there.
     const near=busy.filter(a=>a.terminalId)
     if(near.length&&Date.now()-lastRead>=5000){
@@ -106,6 +112,8 @@ export default function activate(orca:OrcaWorkerApi){
       delete a.lastAssistantMessage
       delete a.programStatus
     }
+    // Part of a team must never pass for the whole team.
+    if(signal.aborted)throw fail('aborted','Request aborted')
     const members=[...new Set([ctx.workspaceId,...rows.map(w=>w.id)].filter(Boolean))]
     return {
       id:grouped?'repo:'+(home.hostId||'local')+':'+home.projectId:home.id,

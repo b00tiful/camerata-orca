@@ -27,6 +27,12 @@
     if(p.charm===0&&key%4)delete p.charm;
   db.edition=5;
   db.demos??=Hall.demoRooms();
+  // Replace the old stock demo label only. Live model ids always come from their provider.
+  for(const r of db.demos){
+    const gem=r.agents.find(a=>a.id==='demo-3'&&a.agent==='Gemini'&&a.model==='Gemini Pro');
+    if(gem&&!db.config['demo:'+r.id]?.people?.[Hall.hash(gem.id)]?.model)
+      gem.model='Gemini '+(r.id==='meridian'?'Carbon':r.id==='vault'?'Hydrogen':'Neon');
+  }
   db.speed??=matchMedia('(prefers-reduced-motion: reduce)').matches?0:24;
   db.talk??=true;
   let scene=new GuildLife.Scene(),lastMini=-1,nextTick=0;
@@ -62,8 +68,114 @@
   const sky=new GuildWeather.Sky(0),audio=new HearthSound();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const smooth=()=>!!db.speed&&!reduced.matches&&!minimized&&!document.hidden;
+  let journey=null,quiet=null,figures=[];
+  const point=a=>[a.x,a.y-50];
+  const needs=a=>a.state==='waiting'||a.state==='blocked';
+  const outside=a=>quiet!=null&&!needs(a)&&HubWorld.zone(a.x,a.y)!==quiet;
+  sky.figures=(g,box,clock,power)=>{
+    if(!figures.length||power<.15)return;
+    g.save();g.translate(192,-396);
+    if(power<1)g.globalAlpha=power;
+    HearthJourney.stars(g,figures,clock,power,true);g.restore();
+  };
+  function modes(){
+    $('trail').setAttribute('aria-pressed',String(!!journey));
+    $('quiet').setAttribute('aria-pressed',String(quiet!=null));
+    $('journey').hidden=!journey;
+    audio.quiet(quiet!=null);
+    if(!journey)return;
+    const {route,index}=journey,stop=route[index],a=team.find(b=>b.id===stop?.id);
+    $('nextStop').hidden=!a;
+    $('routeText').textContent=a?[(index+1)+'/'+route.length,stop.back?'↩ '+a.alias:a.alias,needs(a)?tr('Нужен ответ'):tr(Hall.statuses[a.state])].join(' · '):tr('Нет связанных задач');
+  }
+  function finishTrail(){journey=null;modes()}
+  function nextStop(){
+    if(!journey)return;
+    const j=journey,previous=actors.find(b=>b.id===j.route[j.index]?.id);
+    let target;
+    while(++j.index<j.route.length){
+      target=team.find(b=>b.id===j.route[j.index].id);
+      if(target)break;
+    }
+    if(!target){finishTrail();draw();return}
+    j.from=previous&&point(previous);j.at=t;
+    modes();
+    const otherPage=!target.pinned&&target.page!==page;
+    if(otherPage||!j.from||!smooth()){
+      j.from=null;locate(target);
+    }else{
+      stopFlight();focus=target.id;list();draw();
+    }
+  }
+  function travel(){
+    if(!journey?.route.length)return;
+    const j=journey,a=actors.find(b=>b.id===j.route[j.index]?.id);
+    if(!a){finishTrail();return}
+    if(!smooth())return;
+    const elapsed=t-j.at;
+    if(j.from&&elapsed<2.8){
+      const u=Math.min(1,elapsed/2.8),p=u*u*(3-2*u),[x,y]=point(a);
+      view.center(j.from[0]+(x-j.from[0])*p,j.from[1]+(y-j.from[1])*p-240*p*(1-p));
+      paintMap();
+    }else if(elapsed>=2.8&&j.from){
+      j.from=null;view.center(...point(a));paintMap();
+    }
+    if(!needs(a)&&elapsed>=5.8)nextStop();
+  }
+  $('trail').onclick=()=>{
+    if(journey){finishTrail();stopFlight();draw();return}
+    quiet=null;
+    const route=HearthJourney.itinerary(team,focus);
+    if(!route.length){
+      $('sceneNote').textContent=tr('Нет связанных задач');$('sceneNote').hidden=false;
+      modes();draw();return;
+    }
+    $('sceneNote').hidden=true;
+    journey={route,index:-1,at:t};
+    nextStop();
+  };
+  $('nextStop').onclick=nextStop;
+  $('endTrail').onclick=()=>{finishTrail();stopFlight();draw()};
+  $('quiet').onclick=()=>{
+    finishTrail();stopFlight();
+    if(quiet!=null)quiet=null;
+    else{
+      const a=actors.find(b=>b.id===focus);
+      quiet=HubWorld.zone(a?.x??view.x,a?.y??view.y);
+      navigate(...HubWorld.destinations[quiet],1.1);
+    }
+    modes();draw();
+  };
+  $('visitTown').onclick=()=>{cabinet.close();finishTrail();quiet=null;modes();navigate(760,872,1.05)};
+  function atlas(){
+    const count=config().ledger?.completed||0;
+    const milestones=GuildVillage.milestones;
+    const next=milestones.find(([n])=>n>count);
+    const canvas=$('atlas'),density=Math.min(2,globalThis.devicePixelRatio||1);
+    canvas.width=Math.round(640*density);canvas.height=Math.round(176*density);
+    const g=canvas.getContext('2d');g.setTransform(density,0,0,density,0,0);
+    const links=$('starLinks');links.replaceChildren();
+    for(const {x,y,item} of figures){
+      const b=node('button','starHit'),hero=team.find(a=>a.key===item.hero);
+      b.style.left=x/6.4+'%';b.style.top=y/1.76+'%';
+      b.title=(hero?.alias||tr(Hall.jobs[item.job]))+' · '+tr(['Бронза','Серебро','Золото'][item.grade])+' · '+new Date(item.at).toLocaleDateString(GuildText.lang);
+      b.setAttribute('aria-label',b.title);
+      b.onclick=()=>{
+        const index=scene.trophies.indexOf(item),row=$('honours').children[index];
+        if(!row)return;
+        for(const li of $('honours').children)li.classList.toggle('starred',li===row);
+        row.scrollIntoView({block:'nearest'});row.tabIndex=-1;row.focus?.({preventScroll:true});
+      };
+      links.append(b);
+    }
+    g.fillStyle='#b9caff66';
+    for(let i=0;i<142;i++)g.fillRect((i*183)%640,(i*i*17+31*i)%175,1.6,1.6);
+    HearthJourney.stars(g,figures,0);
+    $('progressText').textContent=tr('Завершено')+' · '+count+'  /  '+(next?tr('Дальше')+' · '+tr(next[1])+' ('+next[0]+')':tr('Все украшения открыты'));
+    $('visitTown').hidden=!count;
+  }
   let flight=null;
-  const view=HubCamera.attach(stage,moveView,stopFlight,zoomBy);
+  const view=HubCamera.attach(stage,moveView,()=>{stopFlight();if(journey)finishTrail()},zoomBy);
   function stopFlight(){flight=null;following=null}
   function fly(change,duration=330,extend=false){
     const to=Object.assign(new HubCamera.View(view.w,view.h),extend&&flight?flight.to:view);
@@ -165,6 +277,7 @@
   }
   const cabinet=$('cabinet');
   function fillCabinet(){
+    atlas();
     const records=config().ledger?.items||[],lang={ru:0,en:1,fr:2}[GuildText.lang];
     const rows=$('honours');rows.replaceChildren();
     $('tally').textContent=tr('За семь дней')+' · '+records.length;
@@ -187,7 +300,7 @@
     }
   }
   function openCabinet(){
-    if(HearthLedger.prune(config())){scene.trophies=config().ledger.items;save()}
+    if(HearthLedger.prune(config())){scene.trophies=config().ledger.items;figures=HearthJourney.constellation(scene.trophies);save()}
     fillCabinet();cabinet.showModal();
   }
   $('awards').onclick=openCabinet;
@@ -310,7 +423,7 @@
       liveSpeech();return;
     }
     for(const id of ['speechB','speechC'])$(id).hidden=true;
-    let speaker=scene.speech&&actors.find(a=>a.id===scene.speech.id),message=tr(scene.speech?.text);
+    let speaker=scene.speech&&actors.find(a=>a.id===scene.speech.id&&!outside(a)),message=tr(scene.speech?.text);
     if(order&&!order.auto){
       speaker=w;
       message=order.arrived?GuildText.name(order.name)+tr(', чай готов!'):tr('Завариваю чай с мятой…');
@@ -371,6 +484,7 @@
       const lines=actors.map(a=>[a,utterances.get(a.id)]).filter(([,line])=>line&&t>=line.after+(db.cadence||0)&&t-line.at<100);
       lines.sort((a,b)=>b[1].last-a[1].last||a[1].at-b[1].at);
       for(const [a,line] of lines){
+        if(outside(a))continue;
         if(used===3)break;
         if(line.read>=12){
           if(t-line.last<Math.max(9,db.cadence||0)||line.repeat||a.state!=='working')continue;
@@ -489,6 +603,7 @@
     for(const a of actors){
       const b=a.button;
       updateZone(a);
+      b.classList.toggle("dimmed",outside(a));
       const hidden=!view.covers(a);
       if(b.hidden!==hidden)b.hidden=hidden;
       if(b.hidden)continue;
@@ -503,6 +618,12 @@
     scene.sky=sky;
     scene.pick=pick&&{spot:pick.spot,agent:actors.find(a=>a.id===pick.id)};
     Atelier.draw(frame,actors,t,theme,view,focus,scene);
+    if(quiet!=null)HearthJourney.shade(frame,view,quiet);
+    if(journey?.from){
+      const a=actors.find(b=>b.id===journey.route[journey.index]?.id);
+      const u=Math.min(1,(t-journey.at)/2.8);
+      if(a&&smooth())HearthJourney.courier(frame,view,journey.from,point(a),u*u*(3-2*u));
+    }
     extras();
     if(lastMini<0||t-lastMini>=.25){drawMini();lastMini=t}
   }
@@ -523,7 +644,9 @@
     fly(v=>{v.zoom=zoom;v.center(x,y)});
   }
   $('zone').onchange=()=>{
+    if(journey)finishTrail();
     const z=+$('zone').value;
+    if(quiet!=null)quiet=[0,1,2,3,4,1,2,3,3,4,3,4][z];
     if(z===5)navigate(210,626,1.64);
     else if(z===6)navigate(1325,461,1.48);
     else if(z===7)navigate(334,172,1.63);
@@ -564,7 +687,7 @@
   }
   function browse(){
     const choices=GuildFauna.groups[habitat],count=innerWidth<=520?4:8;
-    const pages=choices.length/count;
+    const pages=Math.ceil(choices.length/count);
     folio=Math.min(pages-1,folio);
     const start=folio*count;
     $('biomes').replaceChildren(...habitats.map((name,i)=>{
@@ -617,6 +740,7 @@
       if(target){view.center(target.x,target.y-28);paintMap()}
       if(!target?.walking)following=null;
     }
+    travel();
     const lighting=db.speed&&sky.advance(map,t,view);
     if(lighting){
       if(lighting.thumb)updateMini();
@@ -830,7 +954,7 @@
   $('history').onclick=()=>{historyOpen=!historyOpen;showHistory()};
   setInterval(()=>{
     if(Object.values(db.config).map(cfg=>HearthLedger.prune(cfg)).some(Boolean)){
-      scene.trophies=config().ledger?.items||[];save();if(cabinet.open)fillCabinet();
+      scene.trophies=config().ledger?.items||[];figures=HearthJourney.constellation(scene.trophies);save();if(cabinet.open)fillCabinet();
     }
     if(!minimized&&!document.hidden)for(const a of team)if(a.age)a.age.textContent=' · '+HubLog.elapsed(a);
   },15000);
@@ -856,7 +980,7 @@
     $('mishap').disabled=!db.speed;
     $('sceneNote').hidden=true;
     $('empty').hidden=n>0;
-    $('empty').textContent=demo?tr('Добавь первого персонажа'):issue?tr('Orca недоступна'):r?tr('В этом пространстве пока нет агентов'):tr('Открой проект в Orca');
+    $('empty').textContent=demo?tr('Добавь первого персонажа'):!previous?tr('Подключение…'):issue?tr('Orca недоступна'):r?tr('В этом пространстве пока нет агентов'):tr('Открой проект в Orca');
     $('size').textContent=n;
     const region=settings.region||r?.region||'guild';
     changeTheme(region);
@@ -864,7 +988,9 @@
       b.setAttribute('aria-pressed',String(b.dataset.region===region));b.disabled=!r;
     }
     $('buttons').replaceChildren();
-    team=r?Hall.roster(r,settings):[];
+    const seatsBefore=JSON.stringify([settings.command,settings.crew]);
+    team=r?Hall.roster(r,settings,!demo):[];
+    if(!demo&&JSON.stringify([settings.command,settings.crew])!==seatsBefore)save();
     for(const a of team){
       const person=settings.people[a.key];
       a.rawAlias=a.alias;a.rawTitle=a.title;
@@ -882,6 +1008,10 @@
     const example=demo&&['caravel','meridian','vault','autumn3'].includes(r?.id);
     if(r&&HearthLedger.observe(settings,team,example))save();
     scene.trophies=settings.ledger?.items||[];
+    figures=HearthJourney.constellation(scene.trophies);
+    scene.growth=settings.ledger?.completed||0;
+    if(changed){journey=null;quiet=null}
+    modes();
     if(cabinet.open){if(changed)cabinet.close();else fillCabinet()}
     actors=team.filter(a=>a.pinned||a.page===page);
     scene.observe(team,actors,demo,t);observeSpeech();
@@ -909,7 +1039,7 @@
     $('buttons').classList.toggle('noNames',!db.names);
     $('tags').setAttribute('aria-pressed',String(db.names));
   }
-  tags();$('tags').onclick=()=>{db.names=!db.names;tags();positionSeats();save()};
+  tags();$('tags').onclick=()=>{db.names=!db.names;tags();placeSeats();save()};
   $('full').hidden=!document.fullscreenEnabled;
   $('full').onclick=async()=>{
     try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
@@ -1035,6 +1165,12 @@
     const previousIssue=issue,previousNames=live.map(r=>[r.id,r.name]);
     issue=data.error||data.warning||'';issueCode=data.code||'';
     live=(data.rooms||[]).map(r=>({id:String(r.id),name:String(r.name||'Orca'),preferred:r.preferred,members:r.members||[],agents:Hall.normalize(r.agents)}));
+    // The fallback API sees just the active branch. Keep the existing project key
+    // while Orca restores the full team after a workspace change.
+    if(bridge.type==='panel'&&data.warning)for(const r of live){
+      const owner=Object.keys(db.config).find(k=>k.startsWith('live:repo:')&&db.config[k].members?.includes(r.id));
+      if(owner)r.id=owner.slice(5);
+    }
     // Projects where somebody waits for the person come first.
     const urgent=r=>r.agents.some(a=>HubLog.group(a.state)==='waiting')?2:r.agents.length?1:0;
     live.sort((a,b)=>urgent(b)-urgent(a));
@@ -1044,11 +1180,16 @@
     // One room per repository since 0.5. Bring over what was set up per branch, once.
     for(const r of live){
       const key=Hall.roomKey('live',r.id);
+      if(r.id.startsWith('repo:')&&!data.warning){
+        const stored=db.config[key]??={people:{}};
+        const members=[...new Set(r.members)].sort();
+        if(JSON.stringify(stored.members)!==JSON.stringify(members)){stored.members=members;changed=true}
+      }
       for(const id of r.members){
         const old=db.config[Hall.roomKey('live',id)];
         if(!old||id===r.id||db.config[key]?.from?.includes(id))continue;
         const next=db.config[key]??={people:{}};
-        next.region??=old.region;next.weather??=old.weather;
+        next.command??=old.command;next.crew??=old.crew;next.region??=old.region;next.weather??=old.weather;
         next.people={...old.people,...next.people};
         (next.from??=[]).push(id);changed=true;
       }
