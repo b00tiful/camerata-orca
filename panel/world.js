@@ -22,6 +22,7 @@ globalThis.HubWorld=(()=>{
   // ── Painter ────────────────────────────────────────────────────────────
   const W=width,H=height,{round,floor,min,max,abs,sin,cos,sqrt,PI,hypot,imul}=Math;
   let px,em,sun,E=0,seed=98,lamps=[],ambient=[],log=null,T,kept=null,wade=null,raft=null,tag=0,leaf=null,under=null,used=null,crowns=[],deep=null,base=null,foot=0,reach=0,pads=[]; // wade: solid pixels above the river
+  let PW=W,PH=H,OX=0,OY=0,thin=false; // the buffer in work and where it lies: the map, the sky or a strip beyond the map, thin if it has gaps
   const SKY=213,FAR=214,WET=2; // tags in the glow map: open sky, distant land, paving that shines in the rain
   const inks=new Map();
   function ink(c){
@@ -50,19 +51,20 @@ globalThis.HubWorld=(()=>{
   function box(x,y,w,h,c){
     x=round(x);y=round(y);w=round(w);h=round(h);
     if(log)log(x,y,w,h,c);
-    const l=max(0,x),t=max(0,y),r=min(W,x+w),b=min(H,y+h);
+    x-=OX;y-=OY;
+    const l=max(0,x),t=max(0,y),r=min(PW,x+w),b=min(PH,y+h);
     if(l>=r||t>=b)return;
     const k=ink(c);
     if(leaf){if(tag)claim(l,t,r,b);else if(k.a===255)hide(l,t,r,b)}
     if(deep&&k.a===255)stand(l,t,r,b);
     if(raft&&k.a===255)for(let j=max(t,bandTop);j<min(b,bandLow);j++)raft.fill(1,(j-bandTop)*W+l,(j-bandTop)*W+r);
     for(let j=t;j<b;j++){
-      let i=j*W+l;const e=j*W+r;
+      let i=j*PW+l;const e=j*PW+r;
       if(k.a===255){
         if(e-i>24){px.fill(k.v,i,e);em.fill(E,i,e)}
         else for(;i<e;i++){px[i]=k.v;em[i]=E}
       }else for(const a=k.a/255,n=1-a;i<e;i++){
-        const p=px[i];
+        const p=px[i];if(thin&&!p)continue;
         px[i]=(255<<24|((p>>16&255)*n+k.b*a)<<16|((p>>8&255)*n+k.g*a)<<8|(p&255)*n+k.r*a)>>>0;
       }
     }
@@ -151,49 +153,58 @@ globalThis.HubWorld=(()=>{
   const moods={
     dusk:{out:[1,.95,.94],in:[.8,.82,.95],sun:1.5,moon:0,lamp:.96,haze:1,bloom:.5,wet:0,day:1},
     rain:{out:[.5,.64,.8],in:[.68,.72,.86],sun:0,moon:.08,lamp:1.24,haze:1.2,bloom:.62,wet:1,day:.36},
-    night:{out:[.25,.33,.6],in:[.47,.48,.68],sun:0,moon:.8,lamp:1.42,haze:1.3,bloom:.85,wet:0,day:.12}
+    night:{out:[.25,.33,.6],in:[.47,.48,.68],sun:0,moon:.8,lamp:1.42,haze:1.3,bloom:.85,wet:0,day:.12},
+    dawn:{out:[.86,.84,1.02],in:[.7,.74,.95],sun:.8,moon:.16,lamp:1.05,haze:1.15,bloom:.56,wet:0,day:.62,far:[1,.98,1.12]},
+    day:{out:[1.2,1.3,1.16],in:[.92,.97,1.04],sun:1.25,moon:0,lamp:.72,haze:.8,bloom:.4,wet:0,day:1,far:[.98,1.42,1.36]}
   };
   const moonlight=[.3,.44,.74];
-  function develop(mood,to){
-    const M=moods[mood]||moods.dusk,{px,sun,lamps,ambient,T}=kept,C=4,w=W/C+2,h=H/C+2,n3=w*h*3;
-    const L=new Float32Array(n3),Z=new Float32Array(n3),B=new Float32Array(n3),sky=heaven(mood);
+  // One scene at a time: the map, or a strip beyond its edge. px carries the glow in its alpha byte.
+  // The work comes in short steps, so that a slow change of light never holds up a frame.
+  // With open the sky stays clear, and whatever moves behind the horizon shows through.
+  function* expose(S,mood,to,open){
+    const M=moods[mood]||moods.dusk,{px,sun,lamps,ambient,T,w:W,h:H,x:X0=0,y:Y0=0}=S,C=4,w=W/C+2,h=H/C+2,n3=w*h*3;
+    const L=new Float32Array(n3),Z=new Float32Array(n3),above=open?none:new Int32Array(heaven(mood,T).buffer);
     const air=c=>c.map((v,i)=>v*(c===T.dusk?M.out:M.in)[i]),[ar,ag,ab]=air(T.dusk);
+    const [fr,fg,fb]=S.air?.[mood]||T.dusk.map((v,i)=>v*(M.far||M.out)[i]);
     for(let i=0;i<n3;i+=3){L[i]=ar;L[i+1]=ag;L[i+2]=ab}
     for(const [x,y,a,b,c] of ambient){
       const [r,g,u]=air(c);
       for(let j=floor(y/C);j<(y+b)/C;j++)for(let i=floor(x/C);i<(x+a)/C;i++){const o=(clamp(j,0,h-1)*w+clamp(i,0,w-1))*3;L[o]=r;L[o+1]=g;L[o+2]=u}
     }
+    yield;let spent=0;
     for(const [x,y,r,k0,c,day] of lamps){
-      const k=k0*(day?M.day:M.lamp),R=r/C,X=x/C,Y=y/C,z0=k*T.haze*M.haze,i0=max(0,floor(X-R)),i1=min(w-1,X+R),[cr,cg,cb]=c;
+      const k=k0*(day?M.day:M.lamp),R=r/C,X=(x-X0)/C,Y=(y-Y0)/C,z0=k*T.haze*M.haze,i0=max(0,floor(X-R)),i1=min(w-1,X+R),[cr,cg,cb]=c;
       for(let j=max(0,floor(Y-R));j<=min(h-1,Y+R);j++)for(let i=i0,v=((j-Y)*1.18)**2;i<=i1;i++){
         const d=((i-X)**2+v)/(R*R);if(d>=1)continue;
         const f=(1-d)*(1-d)*k,o=(j*w+i)*3,u=1-d*3.4,z=u>0?u*u*z0:0;
         L[o]+=f*cr;L[o+1]+=f*cg;L[o+2]+=f*cb;Z[o]+=z*cr;Z[o+1]+=z*cg;Z[o+2]+=z*cb;
       }
+      if((spent+=R*R)>4e4){spent=0;yield}
     }
-    // Everything that glows feeds a soft halo at a quarter of the resolution.
-    for(let y=0,m=0;y<H;y++)for(let x=0,q=(y>>2)*w;x<W;x++,m++){
-      const p=px[m],e=p>>>24;if(e<200||e===SKY||e===FAR)continue;
-      const o=(q+(x>>2))*3,k=(e-180)/1200;B[o]+=(p&255)*k;B[o+1]+=(p>>8&255)*k;B[o+2]+=(p>>16&255)*k;
+    // Everything that glows feeds a soft halo at a quarter of the resolution. It is the same at any hour.
+    if(!S.halo){
+      const B=new Float32Array(n3);
+      for(let y=0;y<H;y++){gleam(px,B,y*W,W,(y>>2)*w);if(y%96===95)yield}
+      blur(B,w,h,3);yield;blur(B,w,h,2);S.halo=B;yield;
     }
-    blur(B,w,h,3);blur(B,w,h,2);
-    for(let i=0;i<n3;i++)Z[i]+=B[i]*M.bloom;
+    for(let i=0,B=S.halo;i<n3;i++)Z[i]+=B[i]*M.bloom;
     const [sr,sg,sb]=T.sun.map((v,i)=>(v*M.sun+moonlight[i]*M.moon*.5)/255);
-    const from=new Int32Array(px.buffer),out=new Int32Array(to.buffer),above=new Int32Array(sky.buffer),none=new Uint8Array(W);
+    const from=new Int32Array(px.buffer),out=new Int32Array(to.buffer,to.byteOffset,to.length),dim=new Uint8Array(W);
     const light=new Float32Array(W*3),halo=new Float32Array(W*3),day=new Uint8Array(W);
-    const leaves=kept.foliage,to2=leaves&&new Int32Array(leaves.width*leaves.height);
+    const leaves=S.foliage,to2=leaves&&new Int32Array(leaves.width*leaves.height);
     for(let y=0;y<H;y++){
       const at=(y>>2)*w*3,v=(y&3)/C;
-      spread(L,light,at,w*3,v);spread(Z,halo,at,w*3,v);
-      const lit=y>=sun.y&&y<sun.b&&sun.r>sun.x;
+      spread(L,light,at,w*3,v,W);spread(Z,halo,at,w*3,v,W);
+      const lit=sun&&y>=sun.y&&y<sun.b&&sun.r>sun.x;
       if(lit)day.set(sun.data.subarray((y-sun.y)*(sun.r-sun.x),(y-sun.y+1)*(sun.r-sun.x)),sun.x);
-      tint(from,out,above,y,light,halo,lit?day:none,sr,sg,sb,ar,ag,ab,M.wet,0,W,0,0);
+      tint(from,out,above,y*W,y,light,halo,lit?day:dim,sr,sg,sb,fr,fg,fb,M.wet,0,W,0,0);
+      if(y%40===39)yield;
       if(!to2)continue;
       const {runs,rows,covered}=leaves;
       for(let q=rows[y];q<rows[y+1];q+=6){
         const x=runs[q],n=runs[q+1],m=y*W+x,o=runs[q+2],a=runs[q+3];
         to2.set(out.subarray(m,m+n),o);
-        if(a>=0)tint(covered,to2,above,y,light,halo,lit?day:none,sr,sg,sb,ar,ag,ab,M.wet,x,x+n,runs[q+4]-m,a-m);
+        if(a>=0)tint(covered,to2,above,y*W,y,light,halo,lit?day:dim,sr,sg,sb,fr,fg,fb,M.wet,x,x+n,runs[q+4]-m,a-m);
       }
     }
     if(to2){
@@ -203,9 +214,17 @@ globalThis.HubWorld=(()=>{
       leaves.blades=leaves.grass.map(([x,y,n])=>[x,y,n,shade(y*W+x,low),shade(y*W+x,high)]);
     }
   }
+  const none=new Int32Array(0);
+  function develop(mood,to){for(const _ of expose(kept,mood,to));}
+  function gleam(px,B,m,W,q){
+    for(let x=0;x<W;x++,m++){
+      const p=px[m],e=p>>>24;if(e<200||e===SKY||e===FAR)continue;
+      const o=(q+(x>>2))*3,k=(e-180)/1200;B[o]+=(p&255)*k;B[o+1]+=(p>>8&255)*k;B[o+2]+=(p>>16&255)*k;
+    }
+  }
   // Both helpers handle a single row. Small functions that run a thousand times
   // are compiled at once by every engine; one long loop stays slow in WebKit.
-  function spread(a,to,at,next,v){
+  function spread(a,to,at,next,v,W){
     for(let x=0,o=at,n=0;x<W;x+=4,n+=9)for(let c=0;c<3;c++,o++,n++){
       const p=a[o]+(a[o+next]-a[o])*v,q=(a[o+3]+(a[o+3+next]-a[o+3])*v-p)*.25;
       to[n]=p;to[n+3]=p+q;to[n+6]=p+q*2;to[n+9]=p+q*3;
@@ -213,10 +232,10 @@ globalThis.HubWorld=(()=>{
   }
   const tone=t=>t>228?t>292?255:228+(t-228)*.42:t;
   const press=v=>v>1.25?1.25+(v-1.25)*.45:v;
-  function tint(from,out,above,y,light,halo,day,sr,sg,sb,ar,ag,ab,wet,x0,x1,df,dt){
-    for(let x=x0,m=y*W+x0,n=x0*3;x<x1;x++,m++,n+=3){
+  function tint(from,out,above,row,y,light,halo,day,sr,sg,sb,ar,ag,ab,wet,x0,x1,df,dt){
+    for(let x=x0,m=row+x0,n=x0*3;x<x1;x++,m++,n+=3){
       const p=from[m+df],t=p>>>24;
-      if(t===SKY&&m<above.length){out[m+dt]=above[m];continue}
+      if(t===SKY||!p){out[m+dt]=p&&m<above.length?above[m]:0;continue}
       if(t===FAR){out[m+dt]=-16777216|min(255,(p>>16&255)*ab)<<16|min(255,(p>>8&255)*ag)<<8|min(255,(p&255)*ar);continue}
       const e=t/255,a=1-e*.7,s=day[x],zr=halo[n],zg=halo[n+1],zb=halo[n+2];
       let r=light[n]+s*sr,g=light[n+1]+s*sg,b=light[n+2]+s*sb,q=0;
@@ -1941,31 +1960,54 @@ globalThis.HubWorld=(()=>{
   }
   // The sky is painted apart from the land, once for every mood.
   const DOME=80;
-  function heaven(mood){
-    const id=T.id,old=[px,em,E,seed];px=new Uint32Array(W*DOME);em=new Uint8Array(W*DOME);E=0;seed=311;
-    const at=mood==='night'?2:mood==='rain'?1:0;
+  // With high the same sky goes on above the map, and leaves the sun and the moon to the hour.
+  function heaven(mood,theme=T,high=0){
+    const id=theme.id,old=[px,em,E,seed,PW,PH,OX,OY,T];px=new Uint32Array(W*(DOME+high));em=new Uint8Array(W*(DOME+high));E=0;seed=311;PW=W;PH=DOME+high;OX=0;OY=-high;T=theme;
+    const at=['dusk','rain','night','dawn','day'].indexOf(mood);
     const sky=[
-      [['#2b2350','#4a2d66','#7d3d74','#b9527a','#e8776f','#ffa269','#ffcf7d'],['#2c3148','#3a4259','#4b556b','#5f6a7c','#75808c','#8d959a','#a5a6a2'],['#080a22','#0d1232','#141c46','#1e2b5c','#2d3f73','#435987','#667898']],
-      [['#0c0a20','#131030','#1d1843','#292256','#3a2f6d','#4c3f86','#655a9c'],['#0d1122','#141a31','#1d2742','#283654','#374a68','#4a607b','#61788d'],['#05040f','#090818','#0f0d25','#171436','#221d4a','#2f2a5f','#423c77']],
-      [['#0c1638','#13244f','#1d3a6d','#2b598a','#4583a4','#76b3b6','#c3dfc4'],['#1e2a40','#2a3a52','#3a4e66','#4e657b','#668090','#8199a3','#a0b2b3'],['#050a20','#081330','#0d2044','#14325b','#1f4a72','#336a88','#588f9c']]
-    ][id][at];
+      [['#2b2350','#4a2d66','#7d3d74','#b9527a','#e8776f','#ffa269','#ffcf7d'],['#2c3148','#3a4259','#4b556b','#5f6a7c','#75808c','#8d959a','#a5a6a2'],['#080a22','#0d1232','#141c46','#1e2b5c','#2d3f73','#435987','#667898'],['#27305e','#3d4477','#6a5c90','#a5749c','#dc929b','#f8b99a','#ffe3b0'],['#2a5fa8','#3b77ba','#5391c9','#70a9d6','#93c1e0','#b7d6e6','#dbe9e4']],
+      [['#0c0a20','#131030','#1d1843','#292256','#3a2f6d','#4c3f86','#655a9c'],['#0d1122','#141a31','#1d2742','#283654','#374a68','#4a607b','#61788d'],['#05040f','#090818','#0f0d25','#171436','#221d4a','#2f2a5f','#423c77'],['#0f0d28','#19163c','#262050','#382d66','#4f3e7d','#6b5293','#8d6da8'],['#101433','#18204a','#233061','#314579','#435f92','#5a7daa','#7ba0c0']],
+      [['#0c1638','#13244f','#1d3a6d','#2b598a','#4583a4','#76b3b6','#c3dfc4'],['#1e2a40','#2a3a52','#3a4e66','#4e657b','#668090','#8199a3','#a0b2b3'],['#050a20','#081330','#0d2044','#14325b','#1f4a72','#336a88','#588f9c'],['#1a2350','#2b3a6e','#4a5690','#7a78ab','#ae9dbd','#dcc3c4','#f6e6c8'],['#1f6fae','#2f86bf','#469dcd','#64b3d8','#88c8e1','#afdbe6','#d6ece4']]
+    ][id][max(0,at)];
+    // The tall sky spreads the same seven tones from the peaks to the zenith and one darker above.
+    if(high){
+      const a=ink(sky[0]),top='#'+[a.r,a.g,a.b].map(v=>round(v*(at===4?.82:.62)).toString(16).padStart(2,'0')).join(''),tones=[top,...sky],n=high+DOME;
+      for(let y=0;y<n;y+=2){const f=(y/n)**1.15*7.6,k=min(7,floor(f));for(let x=0;x<W;x+=2)box(x,y-high,2,2,tones[min(7,k+((f-k)>[.2,.7,.95,.45][(x>>1&1)+(y>>1&1)*2]?1:0))])}
+    }else
     for(let y=0;y<DOME;y++){const f=y/DOME*6,k=floor(f);for(let x=0;x<W;x+=2)box(x,y,2,1,sky[min(6,k+((f-k)>[.2,.7,.95,.45][(x>>1&1)+(y&1)*2]?1:0))])}
-    if(at!==1)for(let i=0;i<(at?330:150);i++){const x=rnd(W),y=rnd(id===0&&!at?26:at?58:44);dot(x,y,i%4?'#ffe9c890':paper);if(i%23===0)shine(x,y,paper,1)}
+    if(at!==1&&at<3)for(let i=0;i<(at?330:150);i++){const x=rnd(W),y=rnd(id===0&&!at?26:at?58:44);dot(x,y,i%4?'#ffe9c890':paper);if(i%23===0)shine(x,y,paper,1)}
     if(at===2&&id!==1){ // a full moon over a faint river of stars
       for(let i=0;i<900;i++){const x=rnd(W),y=34+22*sin(x*.0042+1)+(rnd(20)+rnd(20)-20);if(y<62)dot(x,y,i%3?'#8fa6e24a':'#dfe6ff80')}
-      for(const [r,c] of [[34,'#9fb6ea18'],[27,'#b9cbf224'],[21,'#d5e0fa30']])oval(1180,34,r,r*.9,c);
-      oval(1180,34,15,15,'#f3ecd0');oval(1178,32,12,12,'#fffbe6');for(const [a,b,r] of [[-5,-3,3],[4,4,4],[6,-6,2],[-3,7,2]])oval(1180+a,34+b,r,r*.8,'#dcd4bc');
+      if(!high)for(const [r,c] of [[34,'#9fb6ea18'],[27,'#b9cbf224'],[21,'#d5e0fa30']])oval(1180,34,r,r*.9,c);
+      if(!high){oval(1180,34,15,15,'#f3ecd0');oval(1178,32,12,12,'#fffbe6')}if(!high)for(const [a,b,r] of [[-5,-3,3],[4,4,4],[6,-6,2],[-3,7,2]])oval(1180+a,34+b,r,r*.8,'#dcd4bc');
     }
     if(at===1)for(let k=0;k<3;k++)for(let i=0;i<15;i++){ // low rain clouds in three layers
       const x=i*112+k*41+rnd(40),y=8+k*17+rnd(8),c=[['#465069','#58637b','#6d788c'],['#1b2440','#26314f','#344361'],['#33465f','#455b72','#5b7387']][id][k];
       for(let j=0;j<6;j++)oval(x+j*15-34,y-(j%3)*4,15+rnd(9),6+rnd(4),c);box(x-46,y+4,96,2,sky[min(6,k+3)]+'60');
     }
-    if(id===0&&!at){oval(1180,56,17,17,'#ffd98a');oval(1180,56,14,14,'#fff0b8')}
-    if(id===0&&at!==1)for(const [x,y,n] of [[210,30,60],[420,22,44],[900,18,70],[1120,38,52],[1390,26,58]])for(let i=0;i<5;i++)box(x+i*7-n/2+(i%2)*6,y+i*2,n-i*9,2,(at?['#3a4a7c','#31406f','#293762','#222f56','#1b274b']:['#ffb58a','#f58e7c','#d96a7c','#a94f7c','#7d3d74'])[i]);
+    if(!high){
+      if(id===0&&!at){oval(1180,56,17,17,'#ffd98a');oval(1180,56,14,14,'#fff0b8')}
+      if(id!==1&&at===3){oval(330,58,16,16,'#ffd7a8');oval(330,58,13,13,'#fff3d0')}
+      if(id!==1&&at===4){oval(980,24,15,15,'#fff0b0');oval(980,24,12,12,'#fffbe6')}
+    }
+    if(id===0&&at!==1)for(const [x,y,n] of [[210,30,60],[420,22,44],[900,18,70],[1120,38,52],[1390,26,58]])for(let i=0;i<5;i++)box(x+i*7-n/2+(i%2)*6,y+i*2,n-i*9,2,(at===4?['#f4fbff','#e6f2f7','#cfe3ee','#b5d2e6','#9dc2de']:at===3?['#ffd9c0','#f9b9a6','#dd97a4','#a97aa0','#7a6496']:at?['#3a4a7c','#31406f','#293762','#222f56','#1b274b']:['#ffb58a','#f58e7c','#d96a7c','#a94f7c','#7d3d74'])[i]);
     if(id===2&&!at){oval(1190,34,24,24,'#d98aa5');oval(1186,30,20,20,'#f3b6b0');oval(1181,26,10,8,'#ffe0c8');for(let i=-40;i<41;i++)box(1190+i,34+i*.25,1,2,'#ffe9c8')}
     if(id===2&&at!==1||id===0&&at===2)for(let i=0;i<(at?620:360);i++){const y=(id?14:20)+7*sin(i*.05)+5*sin(i*.021);for(let j=0;j<(at?22:16);j++)if((i+j)%2)dot((at?40:140)+i*2,y+j,['#7ff0cf','#58d6c4','#46a8c0','#5b7fd0'][floor(j/6)]+(id?'70':'38'))}
     if(id===1)for(let i=0;i<9;i++){const x=80+i*171,y=60;oval(x,y,26+rnd(20),4,at===2?'#3bb4c8':'#2f8fae');box(x-9,y-2,20,1,'#9ef3e8')}
-    const out=px;[px,em,E,seed]=old;return out;
+    if(high){
+      // Loose clouds and, after dark, a deep field of stars over the peaks.
+      if(at===2||at===3||!at&&id!==1)for(let i=0;i<(at===2?900:at===3?120:260);i++){const x=rnd(W),y=-rnd(high);dot(x,y,i%5?'#dfe6ff90':paper);if(i%41===0)shine(x,y,paper,1)}
+      if(at===2)for(let i=0;i<1500;i++){const x=rnd(W),y=-high*.5-x*.09+(rnd(60)+rnd(60)-60);dot(x,y,i%3?'#8fa6e238':id===1?'#d9a6ff70':'#dfe6ff70')}
+      if(id===1){for(let i=0;i<260;i++){const x=rnd(W),y=-rnd(high);box(x,y,2+rnd(3),1,at===1?'#2c3a5c':'#3a2f6d80')}}
+      const c=[['#ffd0a0','#f08c7c','#b45f83'],['#8a94a6','#677187','#4a5469'],['#4a5a90','#34427a','#222e5c'],['#ffe2cc','#f0aeb0','#a884ac'],['#ffffff','#e4f0f6','#b4d0e4']][at];
+      if(id!==1)for(let k=0;k<(at===1?26:9);k++){
+        const x=rnd(W),y=-30-rnd(high-70),n=26+rnd(at===1?70:44);
+        for(let j=0;j<7;j++){const q=(j-3)/3.2,b=(1-q*q)*(5+n*.12);oval(x+q*n,y-b*.3,n*.24,b,c[1])}
+        for(let j=0;j<7;j++){const q=(j-3)/3.2,b=(1-q*q)*(5+n*.12);oval(x+q*n-2,y-b*.5-1,n*.2,b*.6,c[0])}
+        box(x-n*.95,y+3,n*1.9,2,c[2]);box(x-n*.7,y+5,n*1.3,1,c[2]+'80');
+      }
+    }
+    const out=px;[px,em,E,seed,PW,PH,OX,OY,T]=old;return out;
   }
   // The northern edge is a real horizon: ranges and a misty far wood.
   function horizon(){
@@ -2393,6 +2435,234 @@ globalThis.HubWorld=(()=>{
     // Branches close to the viewer frame the two lower corners.
     for(const s of [0,1])for(let i=0;i<54;i++){const q=h2(i,s,3)*1.57,d=sqrt(h2(i,s,4))*74,u=cos(q)*d,w=sin(q)*d*.62;clump(s?W-u:u,H-w,6+rnd(4),1.1+rnd(3)*.3,id?T.leaf[i%2?4:2]:i%5?R.pine:R.crimson)}
   }
+  // ── Beyond the map ─────────────────────────────────────────────────────
+  // Seen from far away the land goes on: mountains behind the northern wood, a lake with
+  // islands past the southern road. Every strip is a scene of its own with its own buffer, so
+  // the map, its floor plan and its objects stay as they are. Depth is told by parallax.
+  const NORTH=400,SOUTH=400,SPARE=64;
+  const rise=(x,list)=>max(...list.map(([a,h,w])=>h*max(0,1-abs(x-a)/w)**1.18));
+  const strips={ // x, y, width, height and how far a strip follows the view: above 0 it is distant, below 0 near
+    far:[-SPARE,-NORTH,W+2*SPARE,NORTH+100,.17],near:[-SPARE,-NORTH,W+2*SPARE,NORTH+100,.08],brow:[0,-96,W,100,0],
+    low:[0,H-72,W,SOUTH+72,0],reef:[-SPARE,H+92,W+2*SPARE,SOUTH-52,-.1]
+  };
+  const layers=['sky','far','near','brow','low','reef'];
+  // Air between the viewer and the mountains, by the hour.
+  const distance=[
+    {dusk:[1.04,.74,.84],rain:[.52,.6,.72],night:[.24,.31,.58],dawn:[.98,.82,.98],day:[.86,1.02,1.16]},
+    {dusk:[.8,.74,1],rain:[.62,.68,.92],night:[.46,.44,.78],dawn:[.86,.76,1.02],day:[.88,.92,1.12]},
+    {dusk:[.92,.8,.98],rain:[.5,.62,.76],night:[.24,.36,.62],dawn:[.94,.86,1.02],day:[.84,1.04,1.14]}
+  ];
+  const shore=x=>H+104+round(9*sin(x*.011)+6*sin(x*.027+1)+5*noise(x,0,24,71));
+  // A strip is painted in short steps too. Between two steps the shared brush goes back to its owner.
+  const kin=['smoke','perch','sway','falls','water','sites'];
+  const hands=()=>[px,em,E,seed,PW,PH,OX,OY,T,lamps,ambient,lights,pads,thin,...kin.map(k=>anchors[k])];
+  function take(v){let more;[px,em,E,seed,PW,PH,OX,OY,T,lamps,ambient,lights,pads,thin,...more]=v;kin.forEach((k,i)=>anchors[k]=more[i])}
+  function* strip(name,owner){
+    const [x,y,w,h]=strips[name],job=({far:massif,near:foothills,brow:ledge,low:lakeside,reef:islands})[name]();
+    let mine=[new Uint32Array(w*h),new Uint8Array(w*h),0,977,w,h,x,y,owner.T,[],[],[],[],true,...kin.map(k=>k==='sites'?{}:[])];
+    for(let done=false;!done;){
+      const old=hands();take(mine);
+      try{done=job.next().done;mine=hands()}finally{take(old)}
+      if(!done)yield;
+    }
+    const [out,mark]=mine;for(let i=0;i<out.length;i++)if(out[i])out[i]=(out[i]&0xffffff|(mark[i]||1)<<24)>>>0;
+    const own={lamps:mine[11]};kin.forEach((k,i)=>own[k]=mine[14+i]);
+    (owner.strips??={})[name]={px:out,x,y,w,h,lamps:mine[9],ambient:mine[10],T:owner.T,air:distance[owner.T.id],own};
+  }
+  function* place(rows){let i=0;for(const r of rows.slice().sort((a,b)=>depth(a)-depth(b))){put(...r);if(++i%9===0)yield}}
+  // A mountain is a height for every column and a crest that wanders down from each summit:
+  // the side towards the light, the shaded side, gullies between them and snow above.
+  function* mountains(base,peaks,p,snow,s,rough=1){
+    for(let x=OX;x<OX+PW;x+=2){
+      if((x-OX)%96===94)yield;
+      let top=0,own=null;
+      for(const k of peaks){const q=1-abs(x-k[0])/k[2];if(q>0){const n=k[1]*q**1.18;if(n>top){top=n;own=k}}}
+      if(!own)continue;
+      top+=rough*(noise(x,0,30,s)*20+noise(x,0,9,s+1)*9-10)*min(1,top/60);
+      const [cx,tall]=own,crest=round(base-top);
+      for(let y=crest;y<base+20;y+=2){
+        const down=y-(base-tall),ridge=cx+(noise(y,cx,34,s+2)-.5)*(16+down*.34)+down*.1;
+        const lit=x<ridge,n=noise((x-cx)*(lit?1:-1)+down*.9,down*.42,19,s+3)*.7+noise(x,y,6,s+4)*.3;
+        let t=lit?3:1;if(n>.63)t++;else if(n<.36)t--;
+        let c=p[clamp(t,0,4)];
+        if(snow){const line=tall*(.2+.32*noise(x,0,15,s+5)+(n-.5)*.34);if(y-crest+(tall-top)*.55<line)c=lit?(n>.42?snow[2]:snow[1]):(n>.6?snow[1]:snow[0])}
+        if(y-crest<2)c=snow?snow[lit?2:1]:p[lit?5:2];
+        box(x,y,2,2,c);
+      }
+    }
+  }
+  function veil(y0,y1,c,k0,k1){ // mist that thickens downwards and only touches what is painted
+    const v=ink(c);
+    for(let y=max(0,y0-OY);y<min(PH,y1-OY);y++){
+      const a=k0+(k1-k0)*(y+OY-y0)/(y1-y0);
+      for(let i=y*PW,e=i+PW;i<e;i++){const q=px[i];if(!q||em[i]>214)continue;const n=1-a;px[i]=(255<<24|((q>>16&255)*n+v.b*a)<<16|((q>>8&255)*n+v.g*a)<<8|(q&255)*n+v.r*a)>>>0}
+    }
+  }
+  function* massif(){
+    E=FAR;
+    if(T.id===1){
+      // Under the earth the mountains are pillars of rock with veins that glow.
+      const p=['#15112c','#231c46','#342a5e','#4a3c78','#6a5798','#9b86c0'];
+      yield* mountains(100,[[60,250,90],[250,330,84],[470,240,96],[690,300,70],[900,210,100],[1090,330,86],[1330,270,96],[1530,320,80]],p,null,501,1.7);
+      for(let i=0;i<64;i++){
+        const x=OX+rnd(PW),y=-250+rnd(300),q=ink(p[0]);if(!px[(round(y)-OY)*PW+round(x)-OX])continue;
+        const c=pick([R.ice,R.pink,R.violet]);lit(225,()=>{let u=x,v=y;for(let k=0;k<9+rnd(16);k++){box(u,v,1,2,c[4]);u+=rnd(3)-1;v+=2}});
+      }
+      yield;veil(-60,100,'#4b4a92',0,.6);return;
+    }
+    const ice=T.id===2,p=ice?['#1c3a63','#27507f','#3b6c9a','#5688b0','#7ca9c6','#b4d6e2']:['#3b3a63','#4c4a78','#67618e','#867ba3','#ab9bb6','#d8c4c8'];
+    yield* mountains(100,[[-30,220,190],[150,300,230],[420,390,250],[640,250,180],[900,350,260],[1080,215,150],[1380,400,240],[1590,270,190]],p,['#a9b6da','#dfe6f6','#fffdf6'],ice?540:520);
+    yield;veil(-150,100,ice?'#8fc6d8':'#c9a3bd',0,.62);
+  }
+  function* foothills(){
+    E=FAR;const id=T.id;
+    if(id===1){
+      yield* mountains(100,[[-20,120,170],[330,95,150],[760,70,190],[1190,105,160],[1560,130,170]],['#0f0c22','#181233','#251c47','#33285c','#4a3d78','#6a5a9a'],null,611,1.2);
+      // The ceiling hangs low: long stalactites with a wet edge, some of them with a crystal tip.
+      for(let k=0;k<2;k++)for(let x=OX+rnd(20);x<OX+PW;x+=(k?34:19)+rnd(26)){
+        const n=(k?74:40)+rnd(k?150:70),b=(k?9:6)+rnd(k?13:7),c=k?['#120e28','#1d1740','#2f2656','#5a4c8c']:['#0e0b20','#171232','#221b45','#3c3266'];
+        for(let j=0;j<n;j++){const u=b*(1-j/n)**.8+(j%11===0?1:0);box(x-u,-NORTH+j,2*u+1,1,c[1]);box(x-u,-NORTH+j,max(1,u*.7),1,c[2]);if(j%3)box(x-u,-NORTH+j,1,1,c[3]);box(x+u*.5,-NORTH+j,max(1,u*.5),1,c[0])}
+        if(k&&rnd(3)===0){const q=pick([R.ice,R.pink]);lit(235,()=>{for(let j=0;j<10;j++){const u=2.6*(1-abs(j-3)/7);box(x-u,-NORTH+n-5+j,2*u+1,1,q[j<4?4:3])}});glow(x,-NORTH+n,34,'crystal',q[4]);E=FAR}
+      }
+      yield;for(let y=0;y<30;y++)for(let x=OX;x<OX+PW;x+=2)if(noise(x,0,40,7)*34+6>y)box(x,-NORTH+y,2,1,y%5?'#171232':'#221b45');
+      for(let i=0;i<46;i++){const x=OX+rnd(PW),y=20+rnd(60),q=pick([R.ice,R.violet,R.pink]);E=0;lit(190,()=>mush(x,y,3+rnd(5),q));E=FAR}
+      veil(20,100,'#4b4a92',0,.45);return;
+    }
+    const lab=id===2,p=lab?['#0f2f4d','#17415f','#235a74','#357889','#5a9da2','#9ed0c4']:['#2d2447','#41305a','#5b3f69','#7b5273','#a56e7c','#d79a86'];
+    const hills=lab?[[-10,120,220],[206,150,250],[600,84,200],[860,96,210],[1380,150,270]]:[[-10,120,220],[292,190,210],[600,84,200],[860,96,210],[1300,146,280],[1560,116,190]];
+    yield* mountains(100,hills,p,null,lab?640:630,.45);
+    const land=x=>round(100-rise(x,hills));
+    // Woods on the slopes: every tree is a few pixels, darker towards the valley.
+    const wood=lab?[R.teal,R.blue,R.pink]:[R.orange,R.crimson,R.amber,R.pine,R.pine];
+    for(let y=-50;y<70;y+=7)for(let x=OX+rnd(9);x<OX+PW;x+=7+rnd(9)){
+      const i=(y-OY)*PW+round(x)-OX;if(!px[i]||!px[i-9*PW]||noise(x,y,46,33)<.42)continue;
+      const c=pick(wood);
+      if(c===R.pine||lab&&c===R.blue)for(let j=0;j<9;j++)box(x-(8-j)*.45,y-8+(8-j)-8,(8-j)*.9+1,1,c[j%3?1:2]);
+      else{oval(x,y-5,4,4,c[1]);oval(x-1,y-6,3,2,c[2]);box(x-2,y-8,2,1,c[3])}
+    }
+    yield;veil(-40,100,lab?'#7cc0cc':'#e09a86',0,.42);yield;
+    if(lab){
+      for(const [x,b] of [[206,36],[118,20],[1366,38],[1452,22]]){
+        const y=land(x)+(b>30?16:12);E=0;for(let j=0;j<16;j++)box(x-b-9-j*1.6,y+4+j,2*b+19+j*3.2,1,j<2?R.hull[3]:p[j%5?1:2]);box(x-b-5,y-1,2*b+11,6,R.hull[1]);box(x-b-5,y-1,2*b+11,2,R.hull[4]);
+        lit(140,()=>{for(let j=0;j<b;j++){const n=round(b*sqrt(1-(j/b)**2));box(x-n,y-2-j,2*n+1,1,j%8===0?'#8fd6e0':'#2a7f98');box(x-n+2,y-2-j,max(1,n*.4),1,'#7fe0e0')}});
+        lit(235,()=>{for(let i=-b+6;i<b-4;i+=9)box(x+i,y-8,3,4,R.amber[4])});lamp(x,y-14,b*3,.5,[.4,.8,.9]);glow(x,y-10,b*1.4,'screen','#7ff0ff');
+      }
+      for(const [k,x,v] of [['mast',300,1],['mast',1262,0],['turbine',40,1],['turbine',372,.8],['turbine',1150,.8],['turbine',1520,1]])put(k,x,land(x)+10,v);
+    }else{
+      // An old castle keeps watch on its crag, and a hamlet sleeps below.
+      E=0;const q=R.slate,roof=R.crimson;
+      const keep=(x,y,b,n,cone)=>{
+        box(x-b-1,y-n,2*b+3,n,q[0]);box(x-b,y-n,2*b+1,n,q[2]);box(x-b,y-n,max(2,b*.7),n,q[3]);box(x-b,y-n,1,n,q[4]);box(x+b-1,y-n,2,n,q[1]);
+        for(let j=5;j<n;j+=6)for(let i=-b+(j%12?0:3);i<b;i+=6)box(x+i,y-n+j,3,1,q[1]);
+        if(cone)for(let j=0;j<cone;j++){const u=(b+3)*(j+1)/cone;box(x-u,y-n-cone+j,2*u+1,1,roof[1]);box(x-u,y-n-cone+j,u*.8,1,roof[3])}
+        else for(let i=-b-1;i<=b;i+=4)box(x+i,y-n-3,2,4,q[3]);
+        lit(255,()=>{for(let j=9;j<n-5;j+=13)box(x-1,y-n+j,2,4,R.amber[4])});
+        if(cone){box(x,y-n-cone-8,1,9,q[1]);box(x+1,y-n-cone-8,6,3,R.gold[3])}
+      };
+      const top=land(292)+30,rock=['#33263f','#4b3850','#6b4f63','#8d6b78','#b38c8c'];
+      for(let i=-66;i<67;i+=2){
+        const q=abs(i)/66,edge=top+round(q**5*20+noise(i,1,7,8)*3),foot=max(edge+8,land(292+i)+22+round(noise(i,3,12,9)*16));
+        for(let y=edge;y<foot;y+=2){const n=noise(292+i,y*.34,8,19)*1.1+(i<-10?.2:i>22?-.22:0);box(292+i,y,2,2,y<edge+3?R.olive[n>.6?4:3]:rock[clamp(floor(n*4.4),0,4)])}
+      }
+      keep(296,top-36,9,40,20);keep(292,top+3,25,42,0);keep(262,top+5,8,64,16);keep(324,top+5,9,56,18);keep(240,top+8,6,32,12);keep(348,top+9,6,28,10);
+      box(284,top-13,16,17,q[0]);lit(255,()=>{box(286,top-10,12,14,R.amber[3]);box(288,top-9,8,13,R.amber[4])});
+      lamp(292,top-14,130,.8,amberGlow);glow(292,top-6,26,'lantern');glow(296,top-60,16,'lantern');
+      for(const [x,d] of [[1262,22],[1296,16],[1300,48],[1338,26],[1226,38],[1376,40]]){const y=land(x)+d;
+        box(x-9,y-10,19,11,R.walnut[1]);box(x-8,y-9,17,9,R.plaster[3]);for(let j=0;j<8;j++)box(x-11+j,y-18+j,23-2*j+(j?0:0),1,j<1?roof[4]:roof[2]);for(let j=0;j<8;j++)box(x-3-j*1.1,y-18+j,7+j*2.2,1,roof[j%3?2:3]);
+        lit(255,()=>{box(x-4,y-7,3,4,R.amber[4]);box(x+3,y-7,3,4,R.amber[4])});box(x+5,y-20,3,6,R.stone[2]);smoke(x+6,y-21,.8);lamp(x,y-4,40,.6,amberGlow)}
+    }
+  }
+  // Where the map already hangs with small stalactites, the rock they hang from.
+  function* ledge(){
+    if(T.id!==1)return;
+    E=FAR;const c=['#0f0c22','#171230','#1f1838','#2b2150','#3d3168','#5a4a8a'];
+    for(let x=0;x<W;x+=2){
+      if(x>468&&x<1068)continue;
+      const u=round(26+noise(x,0,90,21)*34+noise(x,0,17,22)*10)*min(1,min(abs(x-468),abs(x-1068))/70+.1);
+      for(let y=0;y<u;y+=2){const n=noise(x,y,14,23)+(y>u-5?.4:y>u-12?.12:-.1);box(x,-y-2,2,2,c[clamp(floor(n*4.6),0,5)])}
+    }
+    E=0;for(const [x,v,n] of [[52,0,30],[118,1,42],[150,0,24],[286,2,34],[352,1,22],[1140,2,30],[1214,0,44],[1252,1,24],[1392,1,38],[1470,2,28]])put('crystal',x,-round(26+noise(x,0,90,21)*34)+6,v,n);
+    for(const [x,v] of [[84,3],[230,4],[404,3],[1180,4],[1330,3],[1510,4]])put('toadstool',x,-round(24+noise(x,0,90,21)*34)+4,v);
+  }
+  function* lakeside(){
+    const id=T.id,p=T.soil,w=T.water;
+    for(let y=H;y<OY+PH;y++){if(y%14===13)yield;for(let x=0;x<W;x+=2){
+      const s=shore(x),d=y-s;let c;
+      if(d<-14){const n=noise(x,y,120,1)*1.7+noise(x,y,34,2)*1.2+noise(x,y,7,3)*.7;c=p[clamp(floor(n*1.12),0,3)];E=0}
+      else if(d<0){c=T.id===0?R.cream[d>-4?1:d>-9?2:3]:T.path[d>-4?1:d>-9?2:3];if(h2(x,y,4)>.86)c=T.path[4];E=0}
+      else{
+        const n=noise(x,y*4.6,38,4)*.6+noise(x,y*3,12,6)*.4,deep=clamp((d-120+(h2(x,y,5)-.5)*70)/110,0,1);let t=d<2?5:d<5?4:d<13?3:2-deep*.95;
+        if(n>.66)t++;if(n<.32&&d>18)t--;if(n>.8)t++;c=w[clamp(round(t),0,5)];E=id===0?30:90;
+      }
+      box(x,y,2,1,c);
+    }}
+    E=0;yield;
+    for(let i=0;i<220;i++){const x=rnd(W),y=H+126+rnd(SOUTH-130);lit(id?90:30,()=>box(x,y,6+rnd(18),1,w[4]+'90'))}
+    for(const x of [174,768,1362]){road(x,H-2,shore(x)-H-2);yield;scene([['post',x-44,H+66,0],['post',x+44,H+66,0],['dock',x,shore(x)-14,x>768?1:0]])}
+    // The wood goes on down to the water, with clearings, a camp and a few boats at the bank.
+    const rows=[],gap=x=>[174,768,1362].some(a=>abs(a-x)<62);
+    for(const [y,step,k] of [[H+16,30,.76],[H+42,38,.84],[H+70,58,.92]])for(let x=6+rnd(20);x<W;x+=step+rnd(16))
+      if(!gap(x)&&!(y>H+50&&(abs(x-470)<78||abs(x-1070)<78)))rows.push(['tree',x,min(y+rnd(12),shore(x)-10),[0,1,2,3,5,1,0,4,3,2,7][rnd(11)],k]);
+    for(let x=20;x<W;x+=46+rnd(30))if(!gap(x))rows.push([['rock',x,shore(x)+2,rnd(3)],['bush',x,shore(x)-8,rnd(6)],['bloom',x,shore(x)-6,id?5:rnd(5)]][rnd(3)]);
+    yield* place([...rows,['tent',470,H+84,id===2?1:0],['fire',530,H+88,id===2?1:id],['logs',430,H+94,id===0?2:0],['bench',1050,H+88,id===2?1:0,50],['hay',1100,H+90,0],['sign',820,H+84,1]]);
+    for(let x=9;x<W;x+=17+rnd(34))if(!gap(x))hang('reed',x,shore(x)+3,13+rnd(12),rnd(3));
+    scene([['boat',300,H+146,id===2?2:0],['boat',930,H+150,id===0?1:2],['lily',600,H+150,0],['lily',1240,H+154,1],['lily',90,H+160,1],['lily',660,H+168,0]]);
+  }
+  // An island: its shadow in the water, a ring of foam, a steep bank and a green crown.
+  function* isle(x,y,a,b,rows,k=16){
+    const w=T.water,rim=(i,q)=>1+.1*sin(i*3+q)+.07*sin(i*7+q*2),grass=T.soil,cliff=T.id===0?R.walnut:T.id===1?R.basalt:R.slate;
+    const slice=(dx,q)=>{const u=dx/(a*rim(dx/a*2,x));return abs(u)>=1?-1:sqrt(1-u*u)*b*q};
+    for(let u=-a*1.2;u<=a*1.2;u++){
+      const n=slice(u*.93,1);if(n<0)continue;
+      lit(T.id?90:30,()=>{box(x+u,y+n*.4+k,1,n*.6+13,w[0]);if((u&3)<2)box(x+u,y+n+k+11,1,3,w[1]);box(x+u,y+n+k+2+round(1.4*sin(u*.2)),1,2,w[5]);box(x+u,y+n+k+7+round(2*sin(u*.13)),1,1,w[4])});
+    }
+    for(let u=-a*1.2;u<=a*1.2;u++){
+      const n=slice(u,1);if(n<0)continue;
+      for(let j=0;j<k;j++){const q=noise(x+u,j*2,9,91)*2+(u<0?.7:-.4)-j/k*1.6;box(x+u,y+n+j,1,1,cliff[clamp(round(2.4+q),0,5)])}
+      for(let v=-n;v<=n;v++){const q=noise(x+u,y+v,60,1)*1.7+noise(x+u,y+v,20,2)*1.4+noise(x+u,y+v,5,3)*.7;let c=grass[clamp(floor(q*1.1)+(v<-n+3?1:0),0,4)];if(n-v<4)c=T.id===0?R.cream[n-v<2?3:2]:T.path[n-v<2?4:3];box(x+u,y+v,1,1,c)}
+    }
+    for(let i=0;i<a*.8;i++){const u=(rnd(200)/100-1)*a*.9,n=slice(u,.86);if(n<0)continue;const v=(rnd(200)/100-1)*n;box(x+u,y+v-2,1,3,grass[4]);if(i%5===0)dot(x+u+1,y+v-3,pick([R.pink,R.amber,R.cream])[4])}
+    yield;yield* place(rows.map(([kind,dx,dy,...more])=>[kind,x+dx,y+dy,...more]));yield;
+  }
+  function beacon(x,y,v){ // the lighthouse of the lake
+    const p=[R.crimson,R.violet,R.hull][T.id],q=[R.cream,R.ice,R.panel][T.id];shade(x,y,24,7);
+    slab(x-17,y,35,12,6,T.stone);
+    for(let j=0;j<92;j++){const b=13-j*.062;row(x,y-13-j,b,floor(j/15)%2?p:q)}
+    for(const j of [26,56]){box(x-3,y-13-j,6,9,night);lit(255,()=>box(x-2,y-12-j,4,7,R.amber[4]))}
+    box(x-5,y-28,11,16,p[0]);box(x-4,y-27,9,15,R.oak[2]);box(x-4,y-27,3,15,R.oak[4]);
+    box(x-13,y-108,27,4,T.stone[0]);box(x-12,y-108,25,3,T.stone[4]);for(let i=-12;i<13;i+=4)box(x+i,y-114,1,6,R.iron[3]);box(x-12,y-115,25,1,R.iron[5]);
+    lit(255,()=>{box(x-7,y-124,15,16,R.amber[3]);box(x-5,y-123,11,15,R.amber[4]);box(x-2,y-122,5,13,paper)});for(const i of [-8,-3,3,7])box(x+i,y-124,1,16,R.iron[2]);
+    for(let j=0;j<11;j++){const b=1+j;box(x-b,y-135+j,2*b+1,1,p[1]);box(x-b,y-135+j,b,1,p[3])}box(x,y-143,1,9,R.iron[4]);ball(x,y-144,1,1,R.gold);
+    lamp(x,y-116,200,1.3,T.id===2?[.6,.9,1]:amberGlow);anchors.beacon=[x,y-116];
+  }
+  P.beacon=beacon;
+  function* islands(){
+    const id=T.id,tent=id===2?1:0;
+    yield* isle(1010,H+186,46,12,[['bush',-14,2,1],['rock',16,4,1]],9);
+    yield* isle(566,H+176,38,10,[['tree',-4,2,3,.6],['rock',18,3,0]],8);
+    yield* isle(330,H+262,168,46,[['beacon',-92,6,0],['tree',-140,14,0,.7],['tree',-30,-18,1,.86],['tree',14,-26,3,.9],['tree',66,-22,2,.92],['tree',112,-8,0,.8],
+      id===1?['crystal',52,10,1,28]:id===2?['greenhouse',40,24,0]:['tent',30,18,tent],['fire',88,22,id===2?1:id],['bench',-22,26,0,44],['bush',138,8,2],['rock',-128,24,1],['barrel',-58,20,0]]);
+    yield* isle(870,H+318,196,46,[['tree',-168,2,1,.8],['tree',-128,-16,2,.9],['tree',-86,-28,0,.96],['tree',96,-28,3,.9],['tree',136,-14,1,.92],['tree',172,4,0,.74],
+      ['statue',-46,-2,id===1?2:id===2?2:0],['well',0,12,id?0:1],id===0?['scarecrow',58,8,0]:id===1?['altar',56,8,0]:['dish',56,8,1],id===0?['pumpkin',90,18,4]:['crystal',90,18,id===1?0:1,20],['bloom',-90,16,id?5:2],['bloom',34,28,id?5:1],['rock',-146,22,0],['bush',146,18,3]]);
+    yield* isle(1330,H+244,150,42,[id===2?['turbine',-78,0,1]:id===1?['crystal',-80,4,2,40]:['hay',-84,8,1],['tree',-116,8,3,.76],['tree',-34,-22,0,.9],['tree',12,-24,5,.84],['tree',104,-6,2,.86],
+      id===2?['solar',40,16,0]:id===1?['toadstool',42,14,4]:['hive',40,10,0],id===2?['battery',74,14,0]:id===1?['pool',62,18,0,34,11]:['hive',72,16,1],['fence',-20,26,id===2?1:0,70],['bloom',-54,20,id?5:3],['rock',122,16,2]]);
+    yield* isle(84,H+344,86,20,[['tree',-40,-2,2,.7],['tree',30,-6,1,.8],['rock',58,6,1]],11);
+    yield* isle(1500,H+352,90,20,[['tree',-30,-4,0,.8],['tree',24,-2,3,.76],['bush',52,6,4]],11);
+    scene([['boat',610,H+262,1],['boat',1130,H+226,id===2?2:0]]);
+  }
+  // Paints a strip or the map in one light, a few milliseconds at a time.
+  function bake(name,mood,to){
+    if(name==='map')return expose(kept,mood,to);
+    if(name==='sky'){to.set(heaven(mood,kept.T,NORTH));return [][Symbol.iterator]()}
+    return (function*(owner){
+      if(!owner.strips?.[name])yield* strip(name,owner);
+      yield* expose(owner.strips[name],mood,to,true);
+    })(kept);
+  }
+  // Where the map leaves the sky open: an own small mask, so that peaks can stand behind its edge.
+  function crest(){const to=new Uint32Array(W*DOME);for(let i=0;i<to.length;i++)if(kept.px[i]>>>24===SKY)to[i]=0xff000000;return to}
+  const extent=name=>name==='map'?[0,0,W,H,0]:name==='sky'?[0,-NORTH,W,NORTH+DOME,.26]:strips[name];
+
   function furnishHallOther(){
     const id=T.id;
     if(id===1)scene([
@@ -2426,14 +2696,15 @@ globalThis.HubWorld=(()=>{
     anchors.decks=rafts();plan();wade=deep=base=null;
     const found=gather();leaf=under=used=null;return found;
   }
+  // Without a canvas the scene is only prepared, and bake() lights it later.
   function create(g,region,mood='dusk'){
     const foliage=paint(region);
     // Glow travels in the unused alpha byte and sunlight as one cropped patch, so
     // a scene that waits for its next mood keeps little more than one map in memory.
     for(let i=0;i<px.length;i++)px[i]=(px[i]&0xffffff|em[i]<<24)>>>0;
-    kept={px,sun:patch(sun),lamps,ambient,T,foliage};px=em=sun=null;
+    kept={px,w:W,h:H,sun:patch(sun),lamps,ambient,T,foliage};px=em=sun=null;
     const rank=['flame','crystal','lantern','candle','screen'];
-    anchors.lamps=lights.sort((a,b)=>rank.indexOf(a[4])-rank.indexOf(b[4]));show(g,mood);
+    anchors.lamps=lights.sort((a,b)=>rank.indexOf(a[4])-rank.indexOf(b[4]));if(g)show(g,mood);
   }
   // Repaint the last created theme at another hour. Nothing is drawn again.
   function relight(g,mood){
@@ -2458,5 +2729,5 @@ globalThis.HubWorld=(()=>{
     const list=[...items.values()],unique=new Set(list.map(i=>i.mark));
     return {region,count:unique.size,placed:total,items:list};
   }
-  return {width,height,center,spots,zone,names,destinations,places,create,relight,foliage,moods:Object.keys(moods),anchors,inventory};
+  return {width,height,center,spots,zone,names,destinations,places,create,relight,foliage,moods:Object.keys(moods),anchors,inventory,bake,extent,layers,beyond:{north:NORTH,south:SOUTH,spare:SPARE},dome:DOME,crest,ready:()=>!!kept,strip:name=>kept?.strips?.[name]};
 })();

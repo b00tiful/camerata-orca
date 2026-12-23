@@ -396,7 +396,7 @@ globalThis.GuildFauna=(()=>{
   function draw(ctx,v,t,theme,scene){
     g=ctx;
     const region=theme==='cave'?1:theme==='lab'?2:0;
-    const night=scene?.sky?.mood==='night',rain=scene?.sky?.mood==='rain';
+    const mood=scene?.sky?.look(t),night=mood==='night',rain=mood==='rain';
     if(v.covers({x:v.x,y:200})){
       clearing(v,t,0,region,night,rain,t-scene?.feed);
       clearing(v,t,1,region,night,rain,t-scene?.play);

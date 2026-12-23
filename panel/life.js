@@ -12,31 +12,34 @@ globalThis.GuildLife=(()=>{
   // Visits never mark a terminal busy or idle. A timetable keeps every seat for one guest,
   // chance decides when exactly somebody gets up, for how long and where to.
   const dice=(...k)=>GuildPaths.dice(...k);
-  const visitPhase=(a,t)=>(t+144-[100,28,4,124,52,76][a.slot])%144;
-  // The other twelve places share a timetable of 288 seconds. Each agent leaves every 96
-  // seconds for the reading desk, coffee on the sofa or notes on the other one. The shifts
-  // keep every seat for one guest.
+  // Work comes first. Each minute has one short way to something in the agent's own zone, and
+  // in one minute of six a real break elsewhere takes its place. That leaves about three
+  // quarters of the time for the workplace, a sixth for the zone and little for the rest.
+  // Agents with the same number modulo four share a phase and take their breaks one by one,
+  // so a seat never has two guests.
+  const own=[['globe'],['warm','polish'],['book'],['gaze','globe'],['warm']];
   function outing(a,t,crowd){
-    const i=a.slot-6,u=(t+24*i+30)%288,p=u%96,n=Math.floor((t+24*(i%4)+30)/96),late=2.5*dice(i%4,n,11);
-    // Three people leave together, so one common throw sends them to three different seats.
-    if(p>=late&&p<late+18+3*dice(i,n,12)){
-      const go=(Math.floor(u/96)+Math.floor(3*dice(i%4,n,13)))%3,aside=14*(dice(i,n,14)-.5);
-      return [{x:1258+aside,y:722,activity:'read'},{x:498+aside,y:752,activity:'coffee'},{x:1006+aside,y:752,activity:'notes'}][go];
+    const i=a.slot,u=t-15*(i%4)+360,n=Math.floor(u/60),p=u-60*n-8-20*dice(i,n,1);
+    if(p<0||t<6)return;
+    if(n%6===Math.floor(i/4)){
+      const stay=20+5*dice(i,n,2),aside=14*(dice(i,n,3)-.5),turn=Math.floor(n/6);
+      if(p>=stay)return;
+      return [
+        {x:1258+aside,y:722,activity:'read'},{x:498+aside,y:752,activity:'coffee'},{x:1006+aside,y:752,activity:'notes'},
+        dice(i%4,turn,4)<.5?{x:296,y:716,activity:'taste'}:{x:1280+aside,y:579+aside/2,activity:'read'}
+      ][(i+turn)%4];
     }
-    // Between the trips: a closer look at something nearby, first of all at what the corner is
-    // known for: a telescope upstairs, the fire outside, the shelves in the library.
-    const k=Math.floor((p-25)/17.5);if(k<0||k>3||k&&dice(a.slot,n,40+k)<.4)return;
-    const from=25+17.5*k+3*dice(a.slot,n,30+k),to=from+9+4.5*dice(a.slot,n,35+k);
-    const zone=HubWorld.zone(...HubWorld.spots[a.slot]),own=!k&&dice(a.slot,n,39)<.75&&['','','book','gaze','warm'][zone];
-    if(p>=from&&p<to)return curio(a,zone,n*8+k,t,to-p,crowd,own);
+    const stay=8.5+3.5*dice(i,n,5);if(p>=stay)return;
+    const [x,y]=HubWorld.spots[i],zone=HubWorld.zone(x,y),known=own[zone],wish=n%2?null:known[(n>>1)%known.length];
+    return (zone||dice(i,n,6)<.8)&&curio(a,zone,n,t,stay-p,crowd,wish)||(zone?undefined:errand(a,n,x));
   }
   // The choice is kept until the end of the stop and avoids whatever others are at.
   // Nobody sets out for a thing that cannot be reached in time.
-  function curio(a,zone,key,t,left,crowd,own){
+  function curio(a,zone,key,t,left,crowd,wish){
     const s=GuildPaths.gait(a),list=GuildCurios.around()[zone];
     if(s.key!==key||s.thing&&!list.includes(s.thing)){
-      s.key=key;s.thing=GuildCurios.pick(zone,...HubWorld.spots[a.slot],k=>dice(a.slot,key,50+k),crowd,a,own?640:380,own?null:s.thing,own);
-      if(s.thing&&a.x!=null&&Math.hypot(a.x-s.thing.at[0],a.y-s.thing.at[1])/80>left-3.5)s.thing=null;
+      s.key=key;s.thing=GuildCurios.pick(zone,...HubWorld.spots[a.slot],k=>dice(a.slot,key,50+k),crowd,a,wish?640:380,wish?null:s.thing,wish);
+      if(s.thing&&a.x!=null&&Math.hypot(a.x-s.thing.at[0],a.y-s.thing.at[1])/80>left-4)s.thing=null;
     }
     return s.thing?{x:s.thing.at[0],y:s.thing.at[1],activity:'curio',thing:s.thing,until:t+left}:undefined;
   }
@@ -48,14 +51,24 @@ globalThis.GuildLife=(()=>{
     const call=t-a.gait?.summon;
     if(call<17)return stop(x+w+12,482,'board',t+17-call);
     const n=Math.floor(t/58),both=dice(50,n,2)<.45,hand=both?first:dice(50,n,3)<.6===first;
-    const p=t%58-4-11*dice(50,n,1),stay=15+6*dice(50,n,4);
+    const p=t%58-4-11*dice(50,n,1),stay=13+5*dice(50,n,4);
     if(p>=0&&p<stay&&hand)return stop(x+w+12,482,'board',t+stay-p);
     if(p>=1.3&&p<stay-1&&both)return stop(x+w+58,488,'watch',t+stay-1-p);
     const q=t%58-38-6*dice(51,n,1);
     if(q>=0&&q<10&&dice(51,n,2)<.6&&dice(51,n,3)<.5===first)return stop(831,483,'globe',t+10-q,[854,441]);
   }
+  // A few steps over the open floor of the hall, away from everybody's own place.
+  function errand(a,n,x){
+    for(let k=0;k<8;k++){
+      const column=Math.floor((x-630+360*dice(a.slot,n,23+k))/96)*96+a.slot*16;
+      const [u,v]=GuildPaths.settle(480+column,(a.slot%2?618:584)+10*dice(a.slot,n,33+k));
+      if(u>470&&u<1070&&v>572&&v<640&&HubWorld.spots.every(([i,j])=>Math.hypot(i-u,j-v)>56))return {x:u,y:v,activity:'errand'};
+    }
+  }
   function visit(a,t,crowd){
     if(a.state!=='working')return;
+    const trip=outing(a,t,crowd);if(trip)return trip;
+    // The cook and the keeper have three stations each, and all of them are their workplace.
     if(a.job===6&&a.slot===8){
       const p=t%23;
       const station=p<12||p>=21.8?1:p<16?0:2;
@@ -65,32 +78,6 @@ globalThis.GuildLife=(()=>{
       const p=t%21;
       const desk=p<9||p>19.7?1:p<14?0:2;
       return {x:[1234,1325,1400][desk],y:501,activity:['index','chart','shelf'][desk]};
-    }
-    if(a.slot<6){
-      const n=Math.floor((t+144-[100,28,4,124,52,76][a.slot])/144),p=visitPhase(a,t);
-      const late=4*dice(a.slot,n,1),stay=16+3.5*dice(a.slot,n,2),q=p-late;
-      if(q>=0&&q<stay)return {x:1280+16*(dice(a.slot,n,3)-.5),y:579+8*(dice(a.slot,n,4)-.5),activity:'read',at:q,left:stay-q};
-      const r=(p+62)%144-3*dice(a.slot,n,5);
-      if(r>=0&&r<17+3.5*dice(a.slot,n,6))return {x:296,y:716,activity:'taste'};
-      return;
-    }
-    return outing(a,t,crowd);
-  }
-  function circuit(a,t,x,y,crowd){
-    if(a.slot>=6)return;
-    const start=[8,24,40,32,16,0][a.slot];
-    const n=Math.floor((t+48-start)/48),at=(t+48-start)%48,p=at-7*dice(a.slot,n,21),q=at-25-5*dice(a.slot,n,24);
-    if(t<7)return;
-    // Twice a round, something in the hall asks to be touched. Otherwise there is an errand to run.
-    const stay=9+4*dice(a.slot,n,22),later=9+4*dice(a.slot,n,25);
-    if(q>=0&&q<later&&dice(a.slot,n,26)<.6)return curio(a,0,n*8+1,t,later-q,crowd);
-    if(p<0||p>=stay)return;
-    if(dice(a.slot,n,27)<.65)return curio(a,0,n*8,t,stay-p,crowd);
-    // Somewhere on the open floor of the hall, away from everybody's own place.
-    for(let k=0;k<8;k++){
-      const column=Math.floor((x-630+360*dice(a.slot,n,23+k))/96)*96+a.slot*16;
-      const [u,v]=GuildPaths.settle(480+column,(a.slot%2?618:584)+10*dice(a.slot,n,33+k));
-      if(u>470&&u<1070&&v>572&&v<640&&HubWorld.spots.every(([i,j])=>Math.hypot(i-u,j-v)>56))return {x:u,y:v,activity:'errand'};
     }
   }
   class Scene{
@@ -124,7 +111,7 @@ globalThis.GuildLife=(()=>{
         if(!demo&&a.note&&a.note!==prev.note){
           prev.note=a.note;
           this.queue=this.queue.filter(line=>line.id!==a.id);
-          this.queue.push({id:a.id,text:a.note,at:now});
+          this.queue.push({id:a.id,text:a.note,at:now,...(a.noteMeta?{meta:a.noteMeta}:{})});
           if(this.queue.length>10)this.queue.shift();
         }
         this.known.set(a.id,prev);
@@ -230,8 +217,9 @@ globalThis.GuildLife=(()=>{
         const n=this.queue.findIndex(line=>actors.some(a=>a.id===line.id&&view.covers(a)));
         if(n>=0)next=this.queue.splice(n,1)[0];
       }
-      if(next){this.speech={...next,until:t+4.7};this.nextLine=t+15+(this.cycle%4)*2}
+      // A real message is long enough to need twelve seconds. It is kept whole, the view decides how to fold it.
+      if(next){this.speech={...next,until:t+(this.demo?4.7:12)};this.nextLine=t+(this.demo?15+(this.cycle%4)*2:13)}
     }
   }
-  return {Scene,seats,circuit,visit,round,visitPhase,lerp,clamp};
+  return {Scene,seats,visit,round,lerp,clamp};
 })();

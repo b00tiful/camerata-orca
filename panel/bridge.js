@@ -1,5 +1,5 @@
 // Where agents come from: Orca's panel frame, the Linux window or the demo.
-// Terminals are read only, one at a time, while the viewer is open.
+// The viewer and optional progress bubbles never send terminal input.
 const RoomSource = (() => {
   const orca=window.orca?.host?.call?window.orca:null;
   const native=window.webkit?.messageHandlers?.hearth;
@@ -14,7 +14,7 @@ const RoomSource = (() => {
     if(orca)await orca.host.call('storage.set',{key,value});
     else localStorage.setItem(key,JSON.stringify(value));
   }
-  function connect(receive){
+  function connect(receive,progress){
     if(native&&!orca){
       window.hearthData=(data)=>receive(data);
       const request=()=>native.postMessage('refresh');
@@ -33,7 +33,7 @@ const RoomSource = (() => {
       const ctx=await orca.host.call('workspace.readContext',{});
       if(!ctx)return {};
       try{
-        const reply=await orca.host.call('plugin.request',{name:'hearth.team',input:{},timeoutMs:14000});
+        const reply=await orca.host.call('plugin.request',{name:'hearth.team',input:{progress:progress()},timeoutMs:14000});
         if(reply?.output===undefined)throw {code:'unavailable'};
         const team=reply.output;
         if(!team)return {};
@@ -66,9 +66,9 @@ const RoomSource = (() => {
       const row=active?.agents.find(a=>(e.sessionId&&a.sessionId===e.sessionId)||(e.terminalId&&e.terminalId===a.terminalId));
       if(!row||(row.sessionId&&e.sessionId&&row.sessionId!==e.sessionId))return false;
       if(e.title!==undefined)row.title=e.title;
-      if(row.state!==e.state)row.stateStartedAt=e.mainAgent?.stateStartedAt||e.stateStartedAt||null;
+      if(e.state!==undefined&&row.state!==e.state)row.stateStartedAt=e.mainAgent?.stateStartedAt||e.stateStartedAt||null;
       if(e.mainAgent?.outcome==='failure')row.failure='turn-'+(e.mainAgent.stateStartedAt||e.receivedAt);
-      row.state=e.state;
+      if(e.state!==undefined)row.state=e.state;
       return true;
     }
     try{
@@ -81,6 +81,7 @@ const RoomSource = (() => {
         enqueue();
       });
     }catch{receive({error:'Подписка Orca недоступна. Используй «Обновить».'})}
+    setInterval(()=>{if(progress()&&!busy&&!timer)refresh()},6500);
     refresh();return refresh;
   }
   // Every answer is {lines} or {reason}: the viewer always says why it is empty.

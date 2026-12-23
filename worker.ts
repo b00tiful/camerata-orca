@@ -1,7 +1,8 @@
 import type { OrcaWorkerApi } from 'orca/worker'
-import {sessionFacts} from './sessions'
+import {progressText,screenProgress} from './progress'
+import {FRESH,sessionFacts,lastProgress,type Line} from './sessions'
 
-// Reads names, statuses and, on request, the last lines of one terminal of the
+// Reads names, statuses, visible progress and, on request, a terminal of the
 // focused repository. It never writes to a terminal, never runs a command and
 // never logs or stores what it read. The page names an agent; the worker looks
 // that agent up again before every read, so a stale or foreign id reads nothing.
@@ -53,7 +54,9 @@ export default function activate(orca:OrcaWorkerApi){
     return rows.find(w=>/^(main|master)$/.test(short(w.branch)))||[...rows].sort((a,b)=>a.id<b.id?-1:1)[0]
   }
 
-  orca.panels.handle('hearth.team',async(_:any,{signal})=>{
+  let cursor=0,lastRead=0
+  const heard=new Map<string,Line>(),gist=(s='')=>s.replace(/[^\p{L}\d]/gu,'').slice(0,40)
+  orca.panels.handle('hearth.team',async(input:any,{signal})=>{
     // Before host API 1.10 agents.list ignores workspaceId and would repeat one team for each branch.
     if(orca.api.major===1&&orca.api.minor<10)throw fail('unavailable','Host API 1.10 is required')
     const found=await repository(true)
@@ -81,6 +84,28 @@ export default function activate(orca:OrcaWorkerApi){
     if(missing&&missing===active.length)throw fail([...codes][0],'No workspace answered')
     if((home.hostId||'local')==='local'&&!signal.aborted)
       await Promise.all(agents.map(async a=>Object.assign(a,await sessionFacts(a.agent,a.sessionId))))
+    const show=input?.progress===true&&!signal.aborted
+    const local=(home.hostId||'local')==='local'
+    const busy=show&&local?agents.filter(a=>a.state==='working'):[],logged=new Map<any,Line|null>()
+    await Promise.all(busy.map(async a=>logged.set(a,await lastProgress(a.agent,a.sessionId).catch(()=>null))))
+    // One screen at a time, in turn. A remark counts from the moment it was first seen there.
+    const near=busy.filter(a=>a.terminalId)
+    if(near.length&&Date.now()-lastRead>=5000){
+      const a=near[cursor++%near.length],id=a.terminalId
+      lastRead=Date.now()
+      try{
+        const {lines}=await call('terminal.read',{terminalId:id,maxLines:60}),text=screenProgress(lines)
+        if(!text||gist(text)===gist(logged.get(a)?.text))heard.delete(id)
+        else if(heard.get(id)?.text!==text)heard.set(id,{text,at:Date.now()})
+      }catch{/* A closed terminal must not interrupt the team snapshot. */}
+    }
+    for(const id of heard.keys())if(!near.some(a=>a.terminalId===id))heard.delete(id)
+    for(const a of agents){
+      const log=logged.get(a),seen=heard.get(a.terminalId),last=seen&&Date.now()-seen.at<FRESH&&!(log&&log.at>seen.at)?seen:log
+      a.note=show?(last?.text||progressText(a.programStatus?.message)||progressText(a.lastAssistantMessage)):''
+      delete a.lastAssistantMessage
+      delete a.programStatus
+    }
     const members=[...new Set([ctx.workspaceId,...rows.map(w=>w.id)].filter(Boolean))]
     return {
       id:grouped?'repo:'+(home.hostId||'local')+':'+home.projectId:home.id,

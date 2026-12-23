@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Очаг · Мастерская агентов</title>
+<link rel="stylesheet" href="type.css">
 <link rel="stylesheet" href="letters.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -23,7 +24,7 @@
       <button data-region="lab"><svg viewBox="0 0 24 24"><path d="M8 3h8m-6 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8"/></svg>Лаборатория</button>
     </nav>
     <div class="tools">
-      <select id="lang" aria-label="Язык / Language" title="Русский / English"><option value="ru">RU</option><option value="en">EN</option></select>
+      <select id="lang" aria-label="Язык / Language" title="RU / EN / FR"><option value="ru">RU</option><option value="en">EN</option><option value="fr">FR</option></select>
       <button id="talk" title="Реплики над персонажами" aria-label="Реплики" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 4h18v13H9l-5 4v-4H3zM7 10h1m3 0h1m3 0h1"/></svg></button>
       <span id="source">Демо</span>
       <select id="speed" aria-label="Частота анимации">
@@ -38,7 +39,9 @@
       <canvas id="frame" aria-hidden="true"></canvas>
       <div id="buttons"></div><div id="staff"></div>
       <button id="porter" aria-label="Позвать робота-официанта" title="Плюш • Заказать чай"></button>
-      <div id="speech" hidden></div>
+      <button id="speech" class="utterance" data-ui hidden></button>
+      <button id="speechB" class="utterance" data-ui hidden></button>
+      <button id="speechC" class="utterance" data-ui hidden></button>
       <div id="sceneNote" class="sceneNote" data-ui hidden></div>
       <div id="picker" data-ui hidden><span id="pickerText" role="status"></span><button id="pickerStop" type="button">Отмена</button></div>
       <div class="place" data-ui>
@@ -51,7 +54,8 @@
           <path id="moon" d="M13 2a10 10 0 1 0 9 13A9 9 0 0 1 13 2ZM19 2v7m-3-4h6"/></svg>
         <span id="skyName"></span>
         <select id="weather" aria-label="Погода и освещение">
-          <option value="auto">Авто · смена погоды</option>
+          <option value="auto">Авто · цикл дня и ночи</option>
+          <option value="dawn">Рассвет</option><option value="day">Ясный день</option>
           <option value="dusk">Золотой час</option><option value="rain">Дождь у камина</option><option value="night">Ночь фонарей</option>
         </select>
       </div>
@@ -64,7 +68,9 @@
       <div id="overview" data-ui>
         <canvas id="mini" width="192" height="144" aria-label="Мини-карта. Нажми для перехода"></canvas>
       </div>
+      <div class="pager" data-ui hidden><button id="prev" aria-label="Предыдущие агенты">‹</button><span id="page"></span><button id="next" aria-label="Следующие агенты">›</button></div>
       <div class="zoom" data-ui>
+        <button id="help" title="Подсказки" aria-label="Подсказки" aria-controls="hints" aria-expanded="false">?</button>
         <button id="out" title="Отдалить" aria-label="Отдалить">−</button>
         <button id="zoom" title="Показать всю карту">100%</button>
         <button id="in" title="Приблизить" aria-label="Приблизить">+</button>
@@ -75,6 +81,7 @@
     <aside id="dashboard" aria-label="Дэшборд проекта">
       <div class="summary">
         <h1>Команда <span id="size"></span></h1>
+        <button id="awards" title="Полка трофеев" aria-label="Полка трофеев"><svg viewBox="0 0 24 24"><path d="M6 3h12v6a6 6 0 0 1-12 0zM6 5H2q0 7 6 7m10-7h4q0 7-6 7m-4 3v5m-5 1h10"/></svg></button>
         <button id="mishap" title="Проиграть уборку после ошибки в демо" aria-label="Разыграть сбой"><svg viewBox="0 0 24 24"><path d="m5 20 9-9a6 6 0 0 1 5-8l-3 4 2 2 4-3a6 6 0 0 1-6 8l-8 8zM3 4v6M3 13v1"/></svg></button>
         <button id="add" hidden>＋ Персонаж</button>
         <button id="refresh" hidden>Обновить</button>
@@ -85,8 +92,13 @@
         <button data-filter="waiting" aria-pressed="false"><b id="waiting">0</b>Ждут тебя</button>
         <button data-filter="done" aria-pressed="false"><b id="done">0</b>Отдых</button>
       </div>
-      <button id="quotes" hidden aria-pressed="false">Цитаты ответов выключены</button>
+      <select id="cadence" aria-label="Частота реплик" title="Частота реплик"><option value="0">Реплики: часто</option><option value="25">Реплики: реже</option><option value="60">Реплики: редко</option></select>
       <div class="sectionTitle"><h2>Задачи</h2><button id="all">Все агенты</button></div>
+      <div class="rosterTools">
+        <input type="search" id="searchTeam" aria-label="Поиск по команде" placeholder="Агент, задача, модель, ветка…">
+        <select id="sortTeam" aria-label="Сортировка"><option value="priority">Приоритет</option><option value="new">Недавние</option><option value="long">Дольше всех</option><option value="name">По имени</option></select>
+        <select id="modelFilter" aria-label="Модели"></select><select id="branchFilter" aria-label="Ветки"></select>
+      </div>
       <div id="crew" aria-label="Задачи и статусы"></div>
       <div class="journal">
         <div class="sectionTitle"><h2>События</h2><button id="history" aria-expanded="false">Показать все</button></div>
@@ -95,17 +107,22 @@
       <div id="notice" role="status"></div>
     </aside>
   </div>
-  <footer>
+  <footer id="hints" hidden>
     <div class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 3v6M5 10h14"/></svg>Потяни карту ЛКМ<span>Колесо · масштаб</span><span>Нажми на робота, чтобы заказать чай</span></div>
-    <div class="pager" hidden><button id="prev" aria-label="Предыдущие агенты">‹</button><span id="page"></span><button id="next" aria-label="Следующие агенты">›</button></div>
+
     <span id="roomInfo"></span>
   </footer>
+  <dialog id="excerpt"><div class="top"><h2 id="speakerName"></h2><button class="close" aria-label="Закрыть">×</button></div><p id="excerptBody"></p></dialog>
 </main>
 <dialog id="monitor" aria-labelledby="terminalTitle">
   <div class="top"><h2 id="terminalTitle">Терминал</h2><button type="button" class="close" aria-label="Закрыть">×</button></div>
   <div id="terminalMeta"></div>
   <pre id="output" tabindex="0" dir="ltr"></pre>
   <div class="top"><span id="watchState"></span><button id="follow">К последней строке</button></div>
+</dialog>
+<dialog id="cabinet" aria-labelledby="cabinetTitle">
+  <div class="top"><h2 id="cabinetTitle">Полка трофеев</h2><button class="close" aria-label="Закрыть">×</button></div>
+  <p id="tally"></p><ol id="honours"></ol>
 </dialog>
 <dialog id="plan" aria-labelledby="planTitle">
   <div class="top"><h2 id="planTitle">Доска команды</h2><button type="button" class="close" aria-label="Закрыть">×</button></div>
@@ -166,6 +183,7 @@
 <script src="locale.js"></script>
 <script src="model.js"></script>
 <script src="dashboard.js"></script>
+<script src="ledger.js"></script>
 <script src="world.js"></script>
 <script src="paths.js"></script>
 <script src="camera.js"></script>
@@ -175,6 +193,7 @@
 <script src="music.js"></script>
 <script src="creatures.js"></script>
 <script src="curios.js"></script>
+<script src="trophies.js"></script>
 <script src="folk.js"></script>
 <script src="art.js"></script>
 <script src="bridge.js"></script>

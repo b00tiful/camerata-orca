@@ -358,7 +358,7 @@ globalThis.GuildFolk=(()=>{
     const p={walk:walking&&!chat&&!halted,hat:H,reading:false};
     const away=['shelve','light','water','trim','pick','deliver','fill'].includes(act)&&v<one.y-12&&abs(u-one.x)<18;
     p.back=away&&!beat.idle||walking&&!chat&&!halted&&one.up;
-    const wet=scene?.sky?.mood==='rain'&&['ground','water'].includes(HubWorld.anchors.cover(one.x,one.y));
+    const wet=scene?.sky?.look(clock)==='rain'&&['ground','water'].includes(HubWorld.anchors.cover(one.x,one.y));
     let after=null;
     if(chat){const mine=(floor((clock-chat.at)/1.55)&1)===chat.turn;p.right=mine?[12,-19+round(sin(t*7)*3)]:[9,-8]}
     if(act==='water'){const w=max(0,min(1,age,task.time-age));p.right=[12,round(-13+w)];p.over=()=>can(id,13,-11,round(4*w));
@@ -417,7 +417,7 @@ globalThis.GuildFolk=(()=>{
   function layers(kit,scene,t,region,view){
     const crew=scene?.folk,id=region==='lab'?2:region==='cave'?1:0,out=[];
     if(!crew)return out;
-    const mood=scene.sky?.mood,use=(x,y,fn)=>()=>{
+    const mood=scene.sky?.look(t),use=(x,y,fn)=>()=>{
       K=kit;tone=mood==='night'?'#7560dd':mood==='rain'?'#468ada':'';
       const hidden=GuildPaths.behind(kit.g(),x,y,26,96);fn();if(hidden)kit.g().restore();
     };

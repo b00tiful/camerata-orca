@@ -96,7 +96,8 @@ globalThis.Hall = (() => {
     return rows.map((a,i)=>{
       const identity=String(a.sessionId || a.terminalId || a.paneKey || a.id || 'slot-'+i);
       const n=counts.get(identity)||0; counts.set(identity,n+1);
-      const title=String(a.task?.title||a.title||'');
+      // Agents turn a spinner in front of a terminal title. The task under it stays the same.
+      const title=String(a.task?.title||a.title||'').replace(/^(?:[\u2800-\u28ff\u2722-\u274b]\s*)+/,'');
       const labels=String(a.title||'')+' '+title;
       const tags={};
       labels.replace(/\[(model|role|effort|say|exit):([^\]\n]{1,120})\]/gi,(_,k,v)=>{tags[k.toLowerCase()]=v.trim()});
@@ -105,8 +106,8 @@ globalThis.Hall = (() => {
       return {id:n?identity+'#'+(a.terminalId||n):identity,agent:String(a.agent||'Агент').slice(0,40),
         title:title.replace(/\[(?:look|model|effort|role|say|exit):[^\]\n]+\]/ig,'').trim().slice(0,260),
         model:modelName(a.model||tag('model')).slice(0,55),effort:String(a.effort||tag('effort')).slice(0,20),
-        role:tag('role')||a.role,parentId:a.parentId||panes.get(a.parentPaneKey),tool:String(a.tool||'').slice(0,30),
-        note:String(a.note||tag('say')).replace(/\s+/g,' ').trim().slice(0,130),
+        taskId:String(a.task?.id||a.taskId||''),role:tag('role')||a.role,parentId:a.parentId||panes.get(a.parentPaneKey),tool:String(a.tool||'').slice(0,30),
+        note:String(a.note||tag('say')).replace(/\s+/g,' ').trim().slice(0,900),
         failure:a.failure||(/^[1-9]\d*$/.test(tag('exit'))?'exit '+tag('exit')+' '+title:''),
         source:a.source||'',branch:String(a.branch||''),sessionId:a.sessionId,handle:a.handle,workspace:a.workspace,
         stateStartedAt:Number.isFinite(a.stateStartedAt)&&a.stateStartedAt>0?a.stateStartedAt:null,
@@ -148,23 +149,38 @@ globalThis.Hall = (() => {
       if(chosen){chosen.slot=role==='lead'?18:19;chosen.pinned=true}
     }
     const staff=all.filter(a=>!a.pinned);
-    for(let i=0;i<staff.length;i+=capacity)assignSlots(staff.slice(i,i+capacity));
+    for(let i=0;i<staff.length;i+=capacity)assignSlots(staff.slice(i,i+capacity),all.length-staff.length);
     staff.forEach((a,i)=>a.page=Math.floor(i/capacity));
     return all;
   }
-  function assignSlots(batch){
+  function assignSlots(batch,leaders){
     const occupied=new Set();
     for(const a of batch)if(a.place!=null&&!occupied.has(a.place)){a.slot=a.place;occupied.add(a.slot)}
-    // One real kitchen and one archive in each room. Extra cooks keep portable gear.
-    for(const job of [6,7]){
-      const slot=job===6?8:10,free=batch.filter(a=>a.job===job&&a.slot==null);
-      const a=free.find(a=>a.state==='working')||free[0];
-      if(a&&!occupied.has(slot)){a.slot=slot;occupied.add(slot)}
+    // Count both leaders in the hall. Give it a one-seat head start, then
+    // spread each page evenly across hall, forge, library, observatory and garden.
+    const zones=[[0,1,2,3,4,5],[6,7,8],[11,12,13,10],[9,14,15],[16,17]];
+    const home=[1,0,2,1,3,4,1,2];
+    const free=batch.filter(a=>a.slot==null);
+    const counts=zones.map(group=>group.filter(i=>occupied.has(i)).length);
+    const quotas=zones.map(()=>0);
+    // Reserve places before matching trades so a smith need not take the last
+    // garden seat while a druid occupies the forge. Input order stays stable.
+    const order=[...new Set([0,...free.map(a=>home[a.job]),1,2,3,4])];
+    for(let i=0;i<free.length;i++){
+      const load=z=>counts[z]+quotas[z]+(z===0?leaders-1:0);
+      const z=order.filter(z=>counts[z]+quotas[z]<zones[z].length).sort((a,b)=>load(a)-load(b))[0];
+      quotas[z]++;
     }
-    for(const a of batch.filter(a=>a.slot==null)){
-      const prefer=a.state==='working'?[a.job<6?a.job:6,0,1,2,3,4,5]:[4,3,5,1,0,2];
-      const slot=prefer.concat([6,7,12,13,14,15,16,17,9,11,8,10]).find(i=>!occupied.has(i));
-      occupied.add(slot);a.slot=slot;
+    const rank=a=>a.job>=6?0:a.job===1?1:2;
+    free.sort((a,b)=>rank(a)-rank(b));
+    while(free.length){
+      const k=free.findIndex(a=>quotas[home[a.job]]>0);
+      const a=free.splice(Math.max(k,0),1)[0];
+      const z=quotas[home[a.job]]?home[a.job]:quotas.findIndex(n=>n>0);
+      quotas[z]--;
+      const target=a.job===6?8:a.job===7?10:a.job;
+      a.slot=zones[z].includes(target)&&!occupied.has(target)?target:zones[z].find(i=>!occupied.has(i));
+      occupied.add(a.slot);
     }
   }
   function cast(room,settings,page=0){

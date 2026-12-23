@@ -73,3 +73,21 @@ test('The viewer reads at most 60 lines of an agent that is still there',async()
   await assert.rejects(w.request('hearth.tail',{terminalId:'t2'}),(e:any)=>e.code==='invalid_params')
   assert.equal(host.callsOf('terminal.read').length,1)
 })
+
+test('Live bubbles opt out and filter command output and credentials',async()=>{
+  const {host}=fixture({'terminal.read':()=>({truncated:false,lines:['$ pwd','• Запускаю последние тесты.','> user input']})})
+  const w=await mountWorker(worker,{host})
+  const silent:any=await w.request('hearth.team',{progress:false})
+  assert.equal(host.callsOf('terminal.read').length,0)
+  assert.equal(silent.agents[0].note,'')
+  const team:any=await w.request('hearth.team',{progress:true})
+  assert.equal(team.agents[0].note,'Запускаю последние тесты.')
+  // The next look reads the other screen, what was heard before stays.
+  const later=Date.now()+6500,now=Date.now
+  Date.now=()=>later
+  try{
+    const next:any=await w.request('hearth.team',{progress:true})
+    assert.deepEqual(next.agents.map((a:any)=>a.note),['Запускаю последние тесты.','Запускаю последние тесты.'])
+    assert.deepEqual(host.callsOf('terminal.read').map((c:any)=>c.terminalId),['t1','t2'])
+  }finally{Date.now=now}
+})

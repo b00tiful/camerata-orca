@@ -1,6 +1,6 @@
 // View coordinates are CSS pixels. World coordinates are tile art pixels.
 globalThis.HubCamera=(()=>{
-  const {width:W,height:H,center}=HubWorld;
+  const {width:W,height:H,center,beyond={north:0,south:0}}=HubWorld;
   const clamp=(a,l,r)=>Math.max(l,Math.min(r,a));
   class View{
     constructor(w,h){
@@ -13,12 +13,22 @@ globalThis.HubCamera=(()=>{
       this.limit();
     }
     limit(){
-      this.zoom=clamp(this.zoom,Math.min(this.w/W,this.h/H)/this.base,3.2);
+      // One step past the whole map there is the whole world: mountains, map and islands at once.
+      this.zoom=clamp(this.zoom,Math.min(this.w/W,this.h/(H+beyond.north+beyond.south))/this.base,3.2);
       this.scale=this.base*this.zoom;
-      const a=Math.min(W/2,this.w/(2*this.scale)),b=Math.min(H/2,this.h/(2*this.scale));
-      this.x=clamp(this.x,a,W-a);this.y=clamp(this.y,b,H-b);
+      const a=Math.min(W/2,this.w/(2*this.scale)),half=this.h/(2*this.scale),b=Math.min(H/2,half);
+      // Only a view of the whole map opens the land beyond it, up and down.
+      const seen=clamp((this.h/this.scale/H-.69)/.26,0,1);this.reach=seen*seen*(3-2*seen);
+      this.x=clamp(this.x,a,W-a);
+      this.top=Math.min(H/2,this.reach?half-beyond.north*this.reach:b,b);this.low=Math.max(H/2,this.reach?H-half+beyond.south*this.reach:H-b,H-b);
+      this.y=clamp(this.y,this.top,this.low);
       this.tx=Math.round(this.w/2-this.scale*this.x);
       this.ty=Math.round(this.h/2-this.scale*this.y);
+    }
+    // -1 when the view has left for the mountains, 1 for the islands, 0 over the map.
+    get side(){
+      if(this.reach<.5)return 0;
+      return this.y<H/2&&this.y-this.top<(H/2-this.top)*.45?-1:this.y>H/2&&this.low-this.y<(this.low-H/2)*.45?1:0;
     }
     center(x,y){this.x=x;this.y=y;this.limit()}
     home(){this.zoom=1;this.center(...center)}

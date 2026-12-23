@@ -354,37 +354,6 @@ const Atelier = (() => {
       r(cos(5*j)*46,-22-d*84,1,2+j%6,'#68ffff9b');
     }
   }
-  function otherArt(job,t){
-    if(job===3){
-      local(29,-7,2,0,()=>{
-        for(const s of [-1,1])pill(9*s-1,-4,4,8,ink);
-        pill(-14,-14,29,15,ink);pill(-12,-13,25,13,'#474260');r(-11,-7,3,4,'#777d9e');
-        pill(-15,-15,31,5,ink);r(-13,-14,27,3,'#2db6a1');r(-10,-14,20,1,'#ddff9e');
-        sparkle(1,-6,gold);light(0,-13,24,'#75ff6688');
-        for(let j=0;j<8;j++){
-          const v=(t*.6+j*.13)%1;
-          circle(sin(j*9+t)*10,-14-v*28,1+j%2,1+j%2,'#4cf48a88','#abff91');
-        }
-      });
-    }else if(job===4){
-      light(35,-52,72,'#ffc25754');
-      for(const s of [-1,1])line(31,-44,31+26*s,0,ink,6);
-      for(let j=0;j<3;j++)local(34,-53,1,t*.45+j*2,()=>{
-        circle(0,0,40,18,null,gold,2);sparkle(40,0,ivory,5);
-      });
-      circle(34,-53,11,11,'#f68f43',gold,2);light(34,-53,26,'#ffff86b8');
-    }else{
-      local(37,-22,1,0,()=>{
-        r(-7,-20,14,36,'#693331');pill(-17,1,34,22,ink);r(-15,4,30,15,'#a65038');r(-18,2,36,4,gold);
-        for(let j=0;j<16;j++){
-          const x=sin(j*13)*26+sin(t*2+j),y=-20+cos(j*4)*17;
-          circle(x,y,12,9,j%2?'#228956':'#78b93b','#155442',2);
-          if(j%3===0)sparkle(x,y,gold,4);
-        }
-        for(let j=0;j<9;j++)sparkle(sin(j*24+t)*47,-70+((t*18+j*9)%65),ivory,2);
-      });
-    }
-  }
   function bubble(kind,t){
     const y=-113+3*sin(t*3);
     local(46,y,2,0,()=>{
@@ -417,7 +386,7 @@ const Atelier = (() => {
     });
   }
   function familiar(kind,t,x,y,s=1){
-    if(!kind)return;
+    if(!kind||s<=0)return;
     local(x+sin(t*1.9)*3,y+cos(t*3)*3,s,0,()=>{
       if(kind===4){book(0,0,t,.48);return}
       if(kind===2){
@@ -445,20 +414,22 @@ const Atelier = (() => {
     });
   }
   function kitchen(t,a){
-    const job=a&&!a.walking?a.dest?.activity:null;
+    // While the cook is out, knife, pan and ladle carry on by themselves.
+    const alone=a?.vacant!=null,job=a&&!a.walking&&!alone?a.dest?.activity:null,runs=k=>alone||job===k;
     const beat=t%2.88,flip=GuildLife.clamp((beat-.68)/.83);
-    const heat=job==='saute'?Math.pow(Math.max(0,sin(flip*Math.PI)),1.1):0;
+    const heat=runs('saute')?Math.pow(Math.max(0,sin(flip*Math.PI)),1.1):0;
     const foods=['#ed5732','#8dda48',gold,'#ffe7b6','#ce6430'];
     local(121,656,1,0,()=>{
       pill(-24,-6,50,12,ink);pill(-23,-5,48,9,'#c9783c');r(-21,-4,44,2,'#f2bf69');
       for(let j=0;j<6;j++)r(j*4-17,j%2-3,3,3,foods[j%3]);
       r(11,-6,10,5,'#f69530');r(19,-9,4,6,'#81c647');
-      if(job==='chop'){
+      if(runs('chop')){
         const h=-6-11*Math.abs(sin(t*10));
         line(8,-14,7,h,ink,4);r(-5,h,14,6,ink);r(-4,h+1,11,4,'#93b2b9');r(-4,h+4,11,1,ivory);
         r(-9,h-1,3,3,'#f47135');
       }
     });
+    if(alone){light(210,640,62,'#ff9a4a50');familiar(5,t,238,626,.9);steam(296,640,t,'#fff0cf',4,.6)}
     local(296,654,1,0,()=>{
       pill(-21,-9,42,6,ink);pill(-16,-11,32,18,ink);pill(-14,-10,28,14,'#47354e');
       r(-11,-6,3,8,'#997098');r(-16,-11,32,3,'#c97949');r(-13,-12,26,3,'#ffaf3e');
@@ -467,16 +438,16 @@ const Atelier = (() => {
         r(-10+6*j+sin(6*u+j)*3,-13-24*u,3+round(3*u),4,'#fff0cf68');
         r(-7+4*j+sin(8*t+j)*4,-14+sin(3*t+j),3,2,foods[j]);
       }
-      if(job==='stir'){
+      if(runs('stir')){
         const x=sin(t*4)*11;
         line(x,-11,x+5,-32,ink,4);line(x,-12,x+5,-32,'#c17445',2);r(x+2,-28,6,5,'#ffb77b');
       }
     });
     local(210,654,1,0,()=>{
-      const lift=job==='saute'?sin(flip*Math.PI)*6+2*sin(5*t):0;
+      const lift=runs('saute')?sin(flip*Math.PI)*6+2*sin(5*t):0;
       const y=-6-lift;
       r(-14,1,31,3,'#4ce8f4');light(4,y,25+heat*49,heat>.3?'#ff762a9d':'#ffa1194a');
-      if(job==='saute')for(let j=0;j<15;j++){
+      if(runs('saute'))for(let j=0;j<15;j++){
         const f=(t*2.1+j*.217)%1,dx=-14+(j*11)%31;
         const h=4+heat*(29+11*sin(t*16+j*2));
         const u=dx+heat*f*(9+4*sin(6*f+j));
@@ -487,18 +458,18 @@ const Atelier = (() => {
         const f=(t*1.7+j*.17)%1;
         r(14+sin(j*21+f)*22*f,y-54*f,2,2,j%2?gold:ivory);
       }
-      if(job==='saute'){
+      if(runs('saute')&&!alone){
         const x=-24,b=y-6-7*sin(flip*tau);
         line(-23,-13,x,b,ink,8);line(-23,-13,x,b,'#ebf3da',6);
         pill(x-4,b-3,8,7,ink);r(x-3,b-2,6,5,'#fbaf77');
       }
-      local(0,y,1,job==='saute'?.32*sin(flip*tau)+.07*sin(t*5):0,()=>{
+      local(0,y,1,runs('saute')?.32*sin(flip*tau)+.07*sin(t*5):0,()=>{
         line(-11,-1,-27,-7,ink,5);line(-13,-1,-27,-7,'#b55b3a',2);
         pill(-17,-3,35,8,ink);pill(-13,0,26,8,ink);r(-12,3,24,3,'#424765');
         r(-16,-3,33,2,'#b0b5c4');r(-11,5,19,1,'#84849e');
         for(let j=0;j<9;j++){
           const f=GuildLife.clamp(1.35*flip-j*.032);
-          const h=job==='saute'?sin(f*Math.PI)*(16+j*2):0;
+          const h=runs('saute')?sin(f*Math.PI)*(16+j*2):0;
           r(-12+(j*7)%25+h*.29,-5-h,4,3,foods[j%5]);
         }
       });
@@ -628,7 +599,7 @@ const Atelier = (() => {
     }else if(plan===1)book(x,y,t,.7);
     else if(plan===3)cup(789-46*GuildLife.clamp(beat*1.6),499,t);
     else if(plan===4){
-      const shade=scene.sky?.mood==='rain'?ice:gold;
+      const shade=scene.sky?.look(t)==='rain'?ice:gold;
       light(x,y,25,shade+'79');pill(x-5,y-7,11,14,ink);pill(x-4,y-6,9,12,shade);r(x-1,y-5,3,8,ivory);
     }else{
       for(let i=0;i<6;i++)sparkle(x+cos(t+i*1.047)*16,y+sin(t+i*1.047)*9,i%2?gold:ice,2);
@@ -700,20 +671,20 @@ const Atelier = (() => {
   }
 
 
+  // Where an agent belongs, and where its work goes on while it is away.
+  function post(a){
+    if(a.slot===8&&a.job!==6)return [121,716];
+    const [x,y]=HubWorld.spots[a.slot];
+    return a.state!=='working'?[x,y]:[x-(a.job===0?16:a.job>=3?9:0),y];
+  }
   function position(a,t,crowd){
     if(a.pinned)return GuildLife.round(a,t)||{x:GuildLife.seats[a.role][0],y:507};
     // A new workplace comes first: straight there, breaks later.
     const fresh=t-a.called<26,visit=!fresh&&GuildLife.visit(a,t,crowd);
     if(visit)return visit;
-    if(a.slot===8&&a.job!==6)return {x:121,y:716};
-    let [x,y]=HubWorld.spots[a.slot];
-    if(fresh)return {x,y};
-    if(a.state==='working'){
-      if(a.job===0)x-=16;
-      if(a.job>=3)x-=9;
-      const trip=GuildLife.circuit(a,t,x,y,crowd);
-      if(trip)return trip;
-    }else if(a.state==='done'){
+    let [x,y]=post(a);
+    if(a.slot===8&&a.job!==6)return {x,y};
+    if(!fresh&&a.state==='done'){
       const phase=(t+a.seed%4)%32,turn=Math.floor((t+a.seed%4)/32),luck=k=>GuildPaths.dice(a.seed,turn,k);
       if(phase>8+2*luck(1)&&phase<22-2*luck(2)){
         if(a.slot===3)return {x:222,y:519};
@@ -728,7 +699,7 @@ const Atelier = (() => {
     a.size=a.pinned?.59:.52;
     const dest=position(a,t,crowd),gait=GuildPaths.gait(a);
     if(snap||a.x==null){
-      gait.here=t-2;a.away=!!(a.pinned&&dest.activity);
+      gait.here=t-2;a.away=!!(a.pinned&&dest.activity);a.settled=true;a.vacant=null;
       a.x=dest.x;a.y=dest.y;a.walking=false;a.path=[];a.dest=dest;a.map=HubWorld.anchors.ground;return;
     }
     const map=HubWorld.anchors.ground;
@@ -741,7 +712,13 @@ const Atelier = (() => {
     a.walking=a.path.length>0;
     if(a.walking)gait.here=t;
     a.away=!!(a.pinned&&(a.walking||dest.activity));
+    // The work itself stays behind: from the first step away until the agent is back.
+    const [hx,hy]=a.pinned?[a.x,a.y]:post(a),near=Math.hypot(a.x-hx,a.y-hy)<(stations(a)?96:16);
+    if(a.state!=='working'||a.pinned||near&&(!a.walking||stations(a))){a.vacant=null;a.settled=near||a.settled&&a.state==='working'}
+    else if(a.settled)a.vacant??=t;
   }
+  // Cook and keeper have three stations in a row, all of them one workplace.
+  const stations=a=>a.job===6&&a.slot===8||a.job===7&&a.slot===10;
   // A second craft motion breaks up long builds. Never changes the agent's state.
   function finishCraft(k,t,p){
     const wave=sin(p*Math.PI);
@@ -797,8 +774,143 @@ const Atelier = (() => {
       familiar(2,t,38+sin(t*4)*23,-80,1.35);
     }
   }
+  // The craft without its master: the whole set works on by itself and a small helper minds it.
+  function flames(x,y,w,h,t,n=7){
+    for(let j=0;j<n;j++){
+      const q=(t*1.7+j*.37)%1,u=x-w/2+w*(j+.5)/n,k=h*(.55+.45*sin(t*9+j*2.4))*(1-abs(j-(n-1)/2)/n);
+      r(u-3,y-k,6,k,'#ff5a26');r(u-2,y-k*.72,4,k*.72,'#ff9d2e');r(u-1,y-k*.4,2,k*.4,ivory);
+      if(j%2)r(u+sin(q*9+j)*4,y-k-q*h*.9,2,3,q>.6?'#ff7038':gold);
+    }
+  }
+  const abs=Math.abs;
+  function steam(x,y,t,c='#fff3d6',n=5,s=1){
+    for(let j=0;j<n;j++){const q=(t*.42+j/n)%1;circle(x+sin(q*7+j*2)*7*s,y-q*52*s,(4+q*9)*s,(3+q*7)*s,c+(q<.3?'70':q<.65?'48':'22'))}
+  }
+  function process(k,t,q){
+    const w=GuildPaths.pulse(t,k*7+3).t,bob=sin(t*2.2)*4;
+    if(k===0){
+      smithBack(t);
+      // A brazier with a blade in the coals, and the hammer that strikes on its own.
+      pill(-46,-17,40,18,ink);r(-43,-15,34,12,'#4d3a4c');for(let j=0;j<5;j++)r(-41+j*7,-14,4,9,'#6d5060');
+      light(-26,-30,64,'#ff7a2c70');flames(-26,-15,32,30,t);
+      line(-26,-18,-48,-46,ink,6);line(-26,-18,-48,-46,'#ff9a3c',3);r(-52,-51,9,7,'#8d5136');
+      r(48,-64,32,5,ink);r(49,-63,30,3,sin(t*5)>0?'#ff7b30':'#ffb04a');r(56,-63,14,2,ivory);
+      const p=smithPose(w);hammer(w,p);familiar(1,t,p.right[0]*2.6-16,(p.right[1]+p.bend)*2.6-2,1.5*q);
+      return;
+    }
+    if(k===1){
+      const beam=g.createLinearGradient?.(0,-150,0,0);
+      if(beam?.addColorStop){beam.addColorStop(0,'#c06bff00');beam.addColorStop(.6,'#c77bff3a');beam.addColorStop(1,'#f0b8ff80');g.fillStyle=beam;g.fillRect(-34,-150,68,146)}
+      runeWheel(t*1.5);magic(t);
+      for(let j=0;j<12;j++){const v=(t*.5+j/12)%1,u=j*2.4+t*1.4;sparkle(cos(u)*(58-v*34),-8+sin(u)*14-v*126,j%3?'#f3abff':ivory,2+(1-v)*3)}
+      familiar(6,t,cos(t*1.3)*52,-92+sin(t*1.3)*16,1.5*q);
+      return;
+    }
+    if(k===2){
+      holo(t);
+      // A machine is put together from the inside out, over and over.
+      const p=(t%9)/9,up=GuildLife.clamp(p*3),lock=GuildLife.clamp(p*3-1.2),run=GuildLife.clamp(p*3-1.9);
+      pill(-34,-14,69,15,ink);r(-31,-12,63,9,'#28586c');r(-31,-12,63,2,ice);
+      for(let i=0;i<3;i++)r(-24+i*20,-7,9,3,Math.floor(t*3)%3===i?gold:'#5fd3dd');
+      local(0,-39,1,run*t*5,()=>{for(let i=0;i<8;i++)local(0,0,1,i*tau/8,()=>r(-3,-22-(1-lock)*16,7,9,i%2?'#e7a94c':'#ffd27a'));circle(0,0,16*up,16*up,'#b8743a',ink,3);circle(0,0,8*up,8*up,'#5fe9f2',ivory,2)});
+      for(const d of [-1,1]){
+        const x=d*(46+sin(t*1.7+d)*7),y=-52+cos(t*2.1+d*2)*12;
+        r(x-9,y-8,19,2,sin(t*40)>0?'#dffcff':'#7bb7c4');pill(x-6,y-6,13,10,ink);r(x-4,y-4,9,6,'#f0a541');r(x-d*2-1,y-3,3,3,ice);
+        if(run<.1){line(x-d*5,y+3,d*13,-39,'#8ffcff',1.6);light(d*13,-39,16,'#a8ffffb0');for(let j=0;j<5;j++){const f=(t*3+j*.2)%1;r(d*13+d*f*17+j*2-4,-39+f*f*26-j,2,2,j%2?gold:ivory)}}
+      }
+      return;
+    }
+    if(k===3){
+      const hues=[['#48e98a','#b6ff9c'],['#ff6fb0','#ffc4dd'],['#55c8ff','#c8f4ff'],['#ffb340','#ffe9a0']],turn=Math.floor(t/4.5),f=t/4.5-turn,[c,hi]=hues[turn%4];
+      circle(0,2,58,11,'#210f2d70');light(0,-34,92,c+'66');flames(0,0,46,17,t,8);
+      for(const d of [-1,1])r(d*24-3,-10,6,12,ink);
+      pill(-34,-38,69,32,ink);pill(-31,-36,63,27,'#4a4462');r(-27,-31,6,16,'#8580a6');r(-20,-12,40,3,'#332c49');
+      pill(-38,-44,77,10,ink);r(-35,-42,71,6,'#6d6788');circle(0,-41,32,6,c,hi,1.5);
+      for(let j=0;j<11;j++){const v=(t*.75+j*.17)%1,z=2+j%3*1.6;circle(sin(j*9+t)*25,-44-v*(26+j%4*13),z*(1+v),z*(1+v),c+'9c',hi,1.2)}
+      if(f<.22)for(let j=0;j<14;j++){const u=j*tau/14;sparkle(cos(u)*(14+f*170),-58-f*120+sin(u)*(9+f*90),j%2?hi:ivory,4)}
+      // Two flasks feed it through a glass coil.
+      for(const d of [-1,1]){
+        const x=d*57,y=-24+(d>0?bob:-bob)*.4,v=hues[(turn+(d>0?1:2))%4];
+        pill(x-13,y+22,27,5,ink);r(x-1,y+8,3,15,'#8a5a44');circle(x,y,14,14,'#dffcff35','#e9ffff',2);circle(x,y+5,11,7,v[0]+'e0');pill(x-4,y-24,9,12,'#e4fbff70');r(x-5,y-26,11,3,gold);
+        line(x,y-26,x*.86,-72,'#cfeff5',2);line(x*.86,-72,d*18,-66,'#cfeff5',2);line(d*18,-66,d*14,-48,'#cfeff5',2);
+        const m=(t*.8+(d>0?.5:0))%1;m<.5?r(x-d*m*16-1,y-26-m*92,4,5,v[1]):r(d*(49-(m-.5)*66)-1,-72+(m-.5)*44,4,5,v[1]);
+      }
+      steam(0,-52,t,hi,4,.9);familiar(8,t,30,-100+bob,1.3*q);
+      return;
+    }
+    if(k===4){
+      light(0,-58,118,'#ffd06a55');circle(0,-3,84,22,'#1f2368b0','#8f9cff',2);circle(0,-3,64,16,null,'#5d6be0',1.2);
+      for(let j=0;j<12;j++){const u=j*tau/12+t*.1;line(cos(u)*66,-3+sin(u)*17,cos(u)*82,-3+sin(u)*21,j%3?'#8f9cff':gold,j%3?1:2)}
+      // Planets go round a small sun: the far half of an orbit lies behind it.
+      const globe=[[31,.9,'#ff9c6a',5],[48,.55,'#7fe6ff',7],[67,.34,'#d6a4ff',8]];
+      for(const [d] of globe)circle(0,-46,d,d*.36,null,'#ffe0918c',1.4);
+      const ball=front=>{for(const [d,v,c,z] of globe){const u=t*v*2+d;if(sin(u)>0!==front)continue;const x=cos(u)*d,y=-46+sin(u)*d*.36;light(x,y,z*2.6,c+'90');circle(x,y,z,z,c,ink,2);r(x-z*.5,y-z*.6,z*.6,2,ivory);if(z===8)circle(x,y,14,4,null,'#ffe3a8',1.6)}};
+      ball(false);light(0,-46,44,'#ffcf5cc8');circle(0,-46,15+sin(t*3),15+sin(t*3),'#ffb23e',ivory,2.5);circle(-3,-49,7,7,'#fff0b0');ball(true);
+      r(-3,-31,7,26,ink);r(-1,-31,3,26,gold);
+      // A constellation is found star by star.
+      const p=(t%8)/8*8.5,at=j=>[-66+j*22+sin(j*5)*5,-122+sin(j*17)*17];
+      for(let j=0;j<7;j++){if(j>p)break;const [x,y]=at(j);if(j){const [u,v]=at(j-1),f=GuildLife.clamp(p-j);line(u,v,u+(x-u)*f,v+(y-v)*f,'#cdb7ff',2)}sparkle(x,y,j%2?ice:gold,4+(p-j<.5?6:0))}
+      familiar(3,t,62,-88+bob,1.5*q);
+      return;
+    }
+    if(k===5){
+      const p=(t%10)/10,grow=GuildLife.clamp(p*2.1),bloom=GuildLife.clamp(p*3-1.5),fade=GuildLife.clamp(p*7-6);
+      light(0,-40,104,'#8dff7a4c');circle(0,-3,78,20,'#2f8f4a5c','#b9ff8c',2);
+      for(let j=0;j<10;j++){const u=j*tau/10-t*.35;local(cos(u)*78,-3+sin(u)*20,1,u,()=>{r(-5,-2,10,4,'#5fc25a');r(-3,-2,6,1,'#d2ff9a')})}
+      pill(-27,-22,55,24,ink);r(-24,-20,49,18,'#a4583a');r(-24,-20,49,4,'#e08a52');r(-21,-23,43,4,'#4f3028');
+      const h=72*grow,stem=j=>sin(j*.05+t*1.1)*j*.07;
+      for(let j=0;j<h;j+=3)r(stem(j)-2,-24-j,5,4,j%2?'#3f9a48':'#6cc65a');
+      for(let j=0;j<5;j++){const y=12+j*13;if(h<y)break;const n=min(1,(h-y)/12)*(17-j*2),d=j%2?1:-1,x=stem(y);poly([[x,-24-y],[x+d*n*.6,-32-y],[x+d*n,-27-y+sin(t*3+j)*2],[x+d*n*.5,-22-y]],j%2?'#7ed45c':'#4cae50','#1c5a35',1.5)}
+      const top=stem(h),y=-26-h;
+      if(bloom>0)for(let j=0;j<8;j++){const u=j*tau/8+t*.3,d=13*bloom+fade*34;circle(top+cos(u)*d,y+sin(u)*d*.9+fade*fade*26,7*bloom*(1-fade*.6),6*bloom*(1-fade*.6),j%2?'#ff8bc2':'#ffb9da','#a53d78',1.4)}
+      if(grow>.6)circle(top,y,6,6,gold,'#a0601f',1.5);
+      // The can tips by itself while the plant is still small.
+      const pour=p<.5?1:0,cx=48,cy=-86+bob;
+      local(cx,cy,1,-.55*pour,()=>{pill(-12,-9,25,20,ink);r(-10,-7,21,15,'#4fa7c4');r(-10,-7,21,3,'#b5f0ff');line(-11,2,-25,-7,ink,6);line(-11,2,-25,-7,'#4fa7c4',3);circle(13,0,7,8,null,ink,3)});
+      if(pour)for(let j=0;j<9;j++){const v=(t*1.8+j/9)%1;r(cx-27-v*13+j%3*3,cy+8+v*58,2,5,'#9beaff')}
+      for(const d of [-1,1]){const x=d*(44+sin(t*1.3+d)*14),b=-58+cos(t*1.7+d*2)*24,z=3+abs(sin(t*10+d))*6;poly([[x,b],[x-z,b-6],[x-z,b+4]],d>0?gold:'#ff9ad0',ink,1);poly([[x,b],[x+z,b-6],[x+z,b+4]],d>0?gold:'#ff9ad0',ink,1);r(x-1,b-4,2,8,ink)}
+      familiar(6,t,-46,-98+bob,1.4*q);
+      return;
+    }
+    if(k===6){
+      circle(0,2,62,11,'#210f2d70');light(0,-28,92,'#ff93406a');
+      for(const d of [-1,1]){line(d*42,2,d*30,-92,ink,6);line(d*42,2,d*30,-92,'#94583c',3)}line(-33,-90,33,-90,ink,6);line(-33,-90,33,-90,'#c0794a',3);line(0,-88,0,-56,'#8d8799',2);
+      for(let j=-1;j<2;j++){pill(j*15-11,-4,23,8,ink);r(j*15-9,-3,19,4,'#7a4630')}
+      flames(0,-3,50,30,t,9);
+      pill(-31,-54,63,32,ink);pill(-28,-52,57,27,'#3f3a52');r(-24,-47,6,16,'#7f789b');pill(-35,-58,71,9,ink);r(-32,-56,65,5,'#6a6484');circle(0,-55,29,5,'#e2813c','#ffcf74',1.4);
+      for(let j=0;j<6;j++)r(-20+j*8+sin(t*3+j)*3,-58+sin(t*4+j*2)*2,5,4,['#ed5732','#8dda48',gold][j%3]);
+      const u=sin(t*2.6)*19;line(u,-56,u*.5+9,-98,ink,6);line(u,-56,u*.5+9,-98,'#d59457',3);
+      for(let j=0;j<4;j++){ // vegetables jump into the pot one after another
+        const v=((t*.62+j*.25)%1),x=-62+62*v*1.05,y=-8-sin(v*PI2)*96+v*-40;if(v<.93){const c=['#ed5732','#8dda48','#ffb03a','#f7e7b6'][j];pill(x-5,y-5,11,11,ink);r(x-3,y-3,7,7,c);r(x-1,y-8,3,4,'#5fae3e')}else sparkle(3,-62,ivory,7)
+      }
+      pill(-80,-14,32,14,ink);r(-78,-12,28,10,'#b57442');r(-78,-12,28,2,'#f0b36c');for(let j=0;j<5;j++)r(-76+j*5,-17+j%2,5,5,['#ed5732','#8dda48','#ffb03a'][j%3]);
+      steam(0,-62,t,'#fff3d6',6,1.15);familiar(5,t,40,-104+bob,1.5*q);
+      return;
+    }
+    // The archive: a grimoire writes itself while other volumes find their place.
+    light(0,-52,104,'#c99bff55');circle(0,-3,74,19,'#4a2c8a6e','#d9b0ff',2);circle(0,-3,56,14,null,'#ffe08a90',1.2);
+    pill(-17,-9,35,11,ink);r(-14,-7,29,6,'#8a5638');r(-4,-36,9,28,ink);r(-2,-36,5,28,'#b3754a');pill(-25,-43,51,9,ink);r(-22,-41,45,4,'#d89a5a');
+    book(0,-54,t,1.9);
+    const x=-20+((t*13)%40),y=-68+Math.floor(t*13/40)%3*6;
+    line(x,y,x+13,y-27,ink,5);line(x+1,y-2,x+13,y-27,ivory,3);r(x+9,y-31,9,10,'#f6eaff');sparkle(x,y,gold,4);
+    for(let j=0;j<9;j++){const v=(t*.4+j/9)%1;local(sin(j*7+v*4)*32,-70-v*66,1,sin(j+v*3)*.5,()=>{const c=j%2?gold:'#e4c4ff';if(j%3===0){r(-3,-4,2,8,c);r(-1,-1,3,2,c);r(2,-4,2,8,c)}else if(j%3===1){r(-3,-4,7,2,c);r(0,-4,2,8,c)}else{r(-3,-4,2,8,c);r(-3,-4,6,2,c);r(-3,2,6,2,c)}})}
+    for(let j=0;j<4;j++){const u=t*.9+j*tau/4,d=64+sin(t+j)*5;const by=-52+sin(u)*19;light(cos(u)*d,by,18,'#dca7ff70');book(cos(u)*d,by,t+j,.72)}
+    for(const [d,n] of [[-1,4],[1,3]])for(let i=0;i<n;i++){pill(d*52-14,-8-7*i,29,8,ink);r(d*52-12,-7-7*i,25,5,dyes[(i+(d>0?2:0))%6][2]);r(d*52-8,-7-7*i,3,5,gold)}
+    familiar(9,t,34,-108+bob,1.4*q);
+  }
+  const PI2=Math.PI;
+  // The set stands in the same spot with its master and without. Forge, circle and hologram
+  // surround the master, everything else has its place on the right.
+  function setup(a,t,q){
+    const side=a.job>2&&!stations(a);
+    local(side?46:0,0,side?.84:1,0,()=>process(a.job,t+a.seed*.31,q));
+  }
+  function drawProcess(a,t){
+    const [x,y]=post(a);
+    local(x,y,.52,0,()=>{if(a.job<3)circle(0,2,50,11,'#210f2d70');setup(a,t,GuildLife.clamp((t-a.vacant)/.7))});
+  }
   function drawActor(a,t,company,scene,region){
-    const mood=scene?.sky?.mood;
+    const mood=scene?.sky?.look(t);
     a.tint=mood==='night'?'#7560dd1c':mood==='rain'?'#468ada14':null;
     a.gaze=a.pinned&&sin((t+(a.role==='lead'?.35:0))*1.57)>-.33?(a.role==='lead'?1:-1):0;
     const top=a.dest?.thing?.act==='board'&&!a.walking; // a companion does not hide the board
@@ -845,6 +957,7 @@ const Atelier = (() => {
       const phase=(t+4*k+a.seed*2.3)%19;
       const finishing=k>=0&&k<6&&phase>=14.5;
       if(finishing)p={left:[-13,-14],right:[15,-14-round(4*sin(Math.PI*(phase-14.5)/4.5))]};
+      if(k>=3&&!stations(a))setup(a,t,0);
       local(0,0,2.6,k===6?.065+.06*sin(t*5):lean,()=>person(a,t,p));
       if(thing){
         if(thing.act==='gaze')pause('gaze',t);else local(0,0,2.6,0,()=>GuildCurios.draw(kit,thing,age,left,t,...look,region));
@@ -857,7 +970,6 @@ const Atelier = (() => {
       if(k===0&&!finishing)hammer(w,p);
       if(k===1&&!finishing)magic(t);
       if(k===2&&!finishing)holo(t);
-      if(k>=3&&k<6)otherArt(k,t);
       if(finishing)finishCraft(k,t,(phase-14.5)/4.5);
       if(k>=6||guest)workbench(a,k,t);
       if(guest)return;
@@ -1145,6 +1257,9 @@ const Atelier = (() => {
       drawActor(a,t,pair.includes(a),scene,region);
       if(hidden)g.restore();
     }]);
+    for(const a of actors)if(a.vacant!=null&&!(a.job===6&&a.slot===8)){
+      const [x,y]=post(a);if(view.covers({x,y}))queue.push([y-1,()=>drawProcess(a,t)]);
+    }
     // A preview of the agent stands where nobody else does.
     if(pick?.agent&&pick.spot>=0){
       const [x,y]=HubWorld.spots[pick.spot],busy=actors.some(a=>!a.walking&&Math.hypot(a.x-x,a.y-y)<34);
@@ -1152,6 +1267,7 @@ const Atelier = (() => {
     }
     if(view.covers({x:210,y:645}))queue.push([692,()=>kitchen(t,actors.find(a=>a.slot===8&&a.state==='working'))]);
     if(scene){
+      if(globalThis.GuildTrophies&&view.covers({x:1066,y:380}))queue.push([404.5,()=>GuildTrophies.shelf(kit,scene,t,region,actors)]);
       if(view.covers({x:768,y:500}))queue.push([526,()=>atlas(t,scene)]);
       if(view.covers({x:662,y:440}))queue.push([470.5,()=>GuildCurios.board(kit,t,scene,region,hairs)]);
       if(view.covers(scene.waiter))queue.push([scene.waiter.y,()=>bot(scene.waiter.x,scene.waiter.y,t,'serve',!!scene.delivery)]);
@@ -1160,6 +1276,7 @@ const Atelier = (() => {
     for(const [,show] of queue.sort((a,b)=>a[0]-b[0]))show();
     if(scene){
       courier(scene,t,actors);
+      globalThis.GuildTrophies?.prize(kit,scene,t);
       const tea=scene.refreshment;
       if(tea){
         const p=GuildLife.clamp((t-tea.at)/.9);
@@ -1178,5 +1295,5 @@ const Atelier = (() => {
     }
     g.restore();
   }
-  return {advance,draw,portrait};
+  return {advance,draw,portrait,post};
 })();

@@ -12,8 +12,7 @@ globalThis.GuildGrove=(()=>{
   const magic=['#e6c4ff','#bfa6ff','#ffd9a0'];
 
   // One sheet for each light. The world hands over pixels, the canvas keeps them.
-  function plant(){
-    const f=typeof document!=='undefined'&&HubWorld.foliage?.();
+  function plant(f=typeof document!=='undefined'&&HubWorld.foliage?.()){
     if(!f)return null;
     const sheet=document.createElement('canvas');sheet.width=f.width;sheet.height=f.height;
     const g=sheet.getContext('2d'),image=g.createImageData?.(f.width,f.height);
@@ -24,6 +23,14 @@ globalThis.GuildGrove=(()=>{
     for(const c of [...f.crowns].sort((a,b)=>hash(a.id,9)-hash(b.id,9)))
       if(c.power>.6&&c.w>38&&c.foot[1]<960&&beams.length<9&&beams.every(b=>abs(b.x-c.x)+abs(b.y-c.y)>150))beams.push(c);
     return {sheet,crowns:f.crowns,grass:f.grass,beams};
+  }
+  // Between two lights the leaves need one sheet, not two passes over every crown.
+  const mixed=(a,b,p)=>'#'+[1,3,5].map(i=>round(parseInt(a.substr(i,2),16)*(1-p)+parseInt(b.substr(i,2),16)*p).toString(16).padStart(2,'0')).join('');
+  function blend(a,b,p,into){
+    const sheet=into?.sheet||document.createElement('canvas');
+    if(sheet.width!==b.sheet.width||sheet.height!==b.sheet.height){sheet.width=b.sheet.width;sheet.height=b.sheet.height}
+    const g=sheet.getContext('2d');g.globalAlpha=1;g.drawImage(a.sheet,0,0);g.globalAlpha=p;g.drawImage(b.sheet,0,0);g.globalAlpha=1;
+    return {...b,sheet,grass:b.grass.map((r,i)=>[r[0],r[1],r[2],mixed(a.grass[i][3],r[3],p),mixed(a.grass[i][4],r[4],p)])};
   }
   function drop(p){if(p){p.sheet.width=1;p.sheet.height=1}}
 
@@ -174,5 +181,5 @@ globalThis.GuildGrove=(()=>{
     });
     g.globalAlpha=1;
   }
-  return {plant,drop,canopy,dapple,beams,grass,leaves,fireflies,essence};
+  return {plant,blend,drop,canopy,dapple,beams,grass,leaves,fireflies,essence};
 })();

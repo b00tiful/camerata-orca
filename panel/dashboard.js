@@ -30,7 +30,7 @@ globalThis.HubLog=(()=>{
   }
   function elapsed(a,now=Date.now()){
     const m=Math.floor(Math.max(0,now-a.since)/60000);
-    if(globalThis.GuildText?.lang==='en'){
+    if(globalThis.GuildText?.lang!=='ru'){
       const value=!m?'< 1 min':m<60?m+' min':Math.floor(m/60)+' h '+m%60+' min';
       return a.observed?'obs. '+value:value;
     }

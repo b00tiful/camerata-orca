@@ -67,3 +67,21 @@ test('Provider ids become model names, anything else stays as sent',()=>{
   for(const [id,name] of Object.entries(names))assert.equal(api.modelName(id),name)
   assert.equal(api.normalize([{sessionId:'a',model:'claude-opus-5-6',effort:'max'}])[0].model,'Opus 5.6')
 })
+
+test('A turning spinner in the title is not a new task',()=>{
+  const read=(title:string)=>api.normalize([{sessionId:'s',state:'working',title}])[0].title
+  for(const mark of ['','⠧ ','⠴ ','✳ ','✻ '])assert.equal(read(mark+'Check the map | hub'),'Check the map | hub')
+  assert.equal(read('⠧ [role:lead] Plan'),'Plan')
+})
+
+test('Each page balances the five districts, including shared leaders',()=>{
+  for(const leaders of [0,1,2])for(let n=6;n<=18+leaders;n++){
+    const agents=Array.from({length:n},(_,i)=>({id:String(i),state:'working',role:i<leaders?['lead','aide'][i]:'',job:0}))
+    const rows=api.roster({id:'test',agents},{})
+    const groups=[[0,1,2,3,4,5,18,19],[6,7,8],[10,11,12,13],[9,14,15],[16,17]]
+    const counts=groups.map(g=>rows.filter((a:any)=>g.includes(a.slot)).length)
+    assert.ok(Math.min(...counts)>=1)
+    if(n>=11)assert.ok(Math.min(...counts)>=2)
+    assert.equal(new Set(rows.map((a:any)=>a.slot)).size,n)
+  }
+})

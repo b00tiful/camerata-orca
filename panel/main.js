@@ -42,16 +42,7 @@
     if(bridge.type!=='window')return;
     const id=isDemo()?'':room()?.id||'';
     window.webkit.messageHandlers.hearth.postMessage('room:'+JSON.stringify({id,quotes}));
-    $('quotes').setAttribute('aria-pressed',String(quotes));
-    $('quotes').textContent=quotes?tr('Цитаты ответов включены'):tr('Цитаты ответов выключены');
-    $('quotes').title=tr('Показывать до 96 символов из последних ответов агентов текущего проекта до смены комнаты. Текст может быть конфиденциальным.');
   }
-  $('quotes').onclick=()=>{
-    quotes=!quotes;selectRoom();
-    scene.queue=[];scene.speech=null;
-    if(quotes){db.talk=true;talks()}
-    draw();refresh?.();
-  };
   const isDemo=()=>mode==='demo',rooms=()=>isDemo()?db.demos:live;
   function room(){return rooms().find(r=>r.id===db[mode])||rooms()[0]}
   const fullId=()=>Hall.roomKey(mode,room()?.id||'none');
@@ -68,7 +59,7 @@
     const el=document.createElement(tag);if(cls)el.className=cls;
     if(text!==undefined)el.textContent=text;return el;
   }
-  const sky=new GuildWeather.Sky(),audio=new HearthSound();
+  const sky=new GuildWeather.Sky(0),audio=new HearthSound();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const smooth=()=>!!db.speed&&!reduced.matches&&!minimized&&!document.hidden;
   let flight=null;
@@ -101,16 +92,17 @@
   function skyLabel(){
     const current=tr(GuildWeather.names[sky.mood]);
     $('weather').value=sky.mode;
-    $('weather').title=(sky.mode==='auto'?tr('Авто · смена погоды')+' · ':'')+current;
+    $('weather').title=(sky.mode==='auto'?tr('Авто · цикл дня и ночи')+' · ':'')+current;
     $('skyName').textContent=current;
     $('sky').dataset.mood=sky.mood;
     $('sky').dataset.auto=String(sky.mode==='auto');
   }
   function updateMini(){
     const small=thumb.getContext('2d');
-    small.imageSmoothingEnabled=true;small.drawImage(map,0,0,192,144);lastMini=-1;
+    small.imageSmoothingEnabled=true;sky.thumb(small,map,192,144);lastMini=-1;
   }
-  const areaNames=()=>[...HubWorld.names(theme),'Кухня','Звёздный архив','Лесная опушка','Восточная поляна','Речной берег'];
+  const areaNames=()=>[...HubWorld.names(theme),'Кухня','Звёздный архив','Лесная опушка','Восточная поляна','Речной берег',
+    ...(theme==='cave'?['Кристальные своды','Глубинное озеро']:theme==='lab'?['Верхние станции','Дальние платформы']:['Горные вершины','Речные острова'])];
   function changeTheme(region){
     const reset=theme!==region;
     if(reset)stopFlight();
@@ -134,7 +126,8 @@
     catch{audio.close();soundLabel();$('sceneNote').textContent=tr('Звук недоступен в этом окне');$('sceneNote').hidden=false}
   };
   soundLabel();
-  function currentArea({x,y}){
+  function currentArea({x,y,side}){
+    if(side)return side<0?10:11;
     if(y<292&&x<420)return 7;
     if(y<292&&x>1120)return 8;
     if(y>963)return 9;
@@ -170,18 +163,57 @@
     const [u,v]=view.toScreen(x,y);
     el.style.transform='translate('+Math.round(u)+'px,'+Math.round(v)+'px) translate(-50%,-100%)';
   }
+  const cabinet=$('cabinet');
+  function fillCabinet(){
+    const records=config().ledger?.items||[],lang={ru:0,en:1,fr:2}[GuildText.lang];
+    const rows=$('honours');rows.replaceChildren();
+    $('tally').textContent=tr('За семь дней')+' · '+records.length;
+    if(!records.length)rows.append(node('p','',tr('Заверши задачу, чтобы получить первый трофей.')));
+    for(const entry of records){
+      const hero=team.find(a=>a.key===entry.hero);
+      const li=node('li','award'),copy=node('div','');
+      const grade=tr(['Бронза','Серебро','Золото'][entry.grade]);
+      const title=GuildTrophies.names[entry.job][lang];
+      const name=hero?.alias||tr(Hall.jobs[entry.job]);
+      const date=new Date(entry.at).toLocaleString(GuildText.lang,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+      const time=entry.min<1?'<1':Math.round(entry.min);
+      const badge=GuildTrophies.canvas(entry.job,entry.grade,48,theme);
+      li.dataset.grade=entry.grade;
+      const owner=node(hero?'button':'strong','owner',name);
+      if(hero)owner.onclick=()=>{cabinet.close();locate(hero)};
+      copy.append(node('strong','',title+' · '+grade),owner,
+        node('small','',date+' · '+time+' '+tr('мин')+' · '+tr('Ходов')+' '+entry.turns));
+      li.append(badge,copy);rows.append(li);
+    }
+  }
+  function openCabinet(){
+    if(HearthLedger.prune(config())){scene.trophies=config().ledger.items;save()}
+    fillCabinet();cabinet.showModal();
+  }
+  $('awards').onclick=openCabinet;
   const spots=[
     ['board',662,433,33,'Рассмотреть доску команды'],
     ['gust',768,366,47,'Впустить листья'],
     ['spin',768,150,32,'Раскрутить планеты'],
     ['fire',155,424,22,'Раздуть огонь'],
     ['cat',1401,410,19,'Погладить кота'],
-    ['feed',340,200,41,'Оставить ягоды'],['play',1196,200,41,'Оставить ягоды']
+    ['feed',340,200,41,'Оставить ягоды'],['play',1196,200,41,'Оставить ягоды'],
+    ['trophies',...GuildTrophies.spot,'Полка трофеев']
   ].map(([key,x,y,r,title])=>{
     const el=node('button','hotspot');
+    if(key==='trophies')el.onpointermove=e=>{
+      const rect=el.getBoundingClientRect(),scale=view.scale;
+      const x=(e.clientX-rect.left-rect.width/2)/scale+24;
+      const y=(e.clientY-rect.top-rect.height/2)/scale+24;
+      const item=scene.trophies?.[Math.floor(y/14.75)*5+Math.floor(x/9.75)];
+      if(!item||x<0||x>=48.75||y<0||y>=59){el.title=tr(title);return}
+      const hero=team.find(a=>a.key===item.hero);
+      el.title=[GuildTrophies.names[item.job][{ru:0,en:1,fr:2}[GuildText.lang]],hero?.alias||tr(Hall.jobs[item.job]),new Date(item.at).toLocaleString(GuildText.lang)].join(' · ');
+    };
     if(key==='board')el.onpointerenter=el.onpointerleave=e=>{scene.boardHot=e?.type==='pointerenter';draw()};
     el.onclick=()=>{
       if(key==='board')return openPlan();
+      if(key==='trophies')return openCabinet();
       if(!db.speed){$('sceneNote').textContent=tr('Выбери частоту анимации');$('sceneNote').hidden=false;return}
       scene[key]=t;audio.accent(key);draw();
     };
@@ -245,7 +277,7 @@
     if(page!==a.page){page=a.page;actors=[];render()}
     pick={key:fullId(),id,spot:-1};focus=id;
     $('sceneNote').hidden=true;$('picker').hidden=false;stage.classList.add('picking');
-    labelSeats();navigate(map.width/2,map.height/2,0);
+    labelSeats();navigate(map.width/2,map.height/2,Math.min(view.w/map.width,view.h/map.height)/view.base);
     if(innerWidth<=800)stage.scrollIntoView({block:'nearest'});
   }
   function settleAt(i){
@@ -273,25 +305,84 @@
         waiter.style.height=Math.max(34,44*w.scale)+'px';
       }
     }
-    const bubble=$('speech'),order=scene.delivery;
-    let speaker=scene.speech&&actors.find(a=>a.id===scene.speech.id);
-    let message=scene.speech?.text;
-    if(isDemo())message=tr(message);
+    const order=scene.delivery;
+    if(!isDemo()&&(!order||order.auto)){
+      liveSpeech();return;
+    }
+    for(const id of ['speechB','speechC'])$(id).hidden=true;
+    let speaker=scene.speech&&actors.find(a=>a.id===scene.speech.id),message=tr(scene.speech?.text);
     if(order&&!order.auto){
       speaker=w;
       message=order.arrived?GuildText.name(order.name)+tr(', чай готов!'):tr('Завариваю чай с мятой…');
     }
-    let show=false;
-    if(speaker&&message&&view.zoom>.63){
-      const [x,y]=view.toScreen(speaker.x,speaker.y-(speaker===w?48:speaker.pinned?76:87));
-      if(x>=12&&x<view.w-12&&y>68&&y<view.h-50){
-        if(bubble.textContent!==message)bubble.textContent=message;
-        const edge=Math.min(117,view.w/2);
-        bubble.style.transform='translate('+Math.round(Math.min(view.w-edge,Math.max(edge,x)))+'px,'+Math.round(y)+'px) translate(-50%,-100%)';
-        show=true;
+    $('speech').hidden=!placeMessage($('speech'),speaker,message,[]);
+  }
+  const bubbles=['speech','speechB','speechC'].map($),utterances=new Map();
+  function clearSpeech(){
+    utterances.clear();
+    for(const el of bubbles){el.hidden=true;el.textContent='';el.fullText='';el.onclick=null}
+    if($('excerpt').open)$('excerpt').close();
+    $('excerptBody').textContent='';
+  }
+  $('excerpt').onclose=()=>{$('excerptBody').textContent=''};
+  function placeMessage(el,a,message,rects){
+    if(!a||!message)return false;
+    const [x,y]=view.toScreen(a.x,a.y-(a===scene.waiter?48:a.pinned?76:87));
+    if(x<10||x>view.w-10||y<35||y>view.h-12)return false;
+    const width=Math.min(236,view.w-22),cx=Math.max(width/2+6,Math.min(view.w-width/2-6,x));
+    const bottom=Math.max(142,y);
+    if(bottom>view.h-12||rects.some(r=>Math.abs(r.x-cx)<width+8&&Math.abs(r.y-bottom)<114))return false;
+    rects.push({x:cx,y:bottom});
+    const display=message.length>116?message.slice(0,113).trim()+'…':message;
+    if(el.fullText!==message||el.owner!==a.id||el.hidden){
+      el.fullText=message;
+      el.owner=a.id;el.textContent=display;
+      el.onclick=()=>{
+        $('speakerName').textContent=a.alias||tr('Плюш • Заказать чай');
+        $('excerptBody').textContent=message;$('excerpt').showModal();
+      };
+    }
+    el.style.transform='translate('+Math.round(cx)+'px,'+Math.round(bottom)+'px) translate(-50%,-100%)';
+    return true;
+  }
+  // Keep only the newest progress per hero in memory. A line that was off camera
+  // or behind another one stays eligible until it can actually be read.
+  function observeSpeech(){
+    if(!db.talk||!db.speed||isDemo())return;
+    for(const a of team){
+      const prev=utterances.get(a.id);
+      if(!a.note)continue;
+      if(prev?.text===a.note){prev.next=null;continue}
+      if(prev?.next?.text===a.note)continue;
+      // The pause counts from the hero's last words, also when a waiting line is replaced.
+      const line={text:a.note,at:t,read:0,last:-1,after:!prev?-Infinity:prev.last>=0?prev.last:prev.after};
+      // A line being read is not cut short, the newest one waits for it.
+      if(prev&&onScreen(prev))prev.next=line;else utterances.set(a.id,line);
+    }
+    for(const id of utterances.keys())if(!team.some(a=>a.id===id))utterances.delete(id);
+  }
+  const onScreen=line=>line.last>=0&&t-line.last<1&&line.read<10;
+  function liveSpeech(){
+    let used=0;
+    const boxes=[];
+    for(const [id,line] of utterances)if(line.next&&!onScreen(line))
+      utterances.set(id,Object.assign(line.next,{after:line.last}));
+    if(db.talk&&db.speed){
+      const lines=actors.map(a=>[a,utterances.get(a.id)]).filter(([,line])=>line&&t>=line.after+(db.cadence||0)&&t-line.at<100);
+      lines.sort((a,b)=>b[1].last-a[1].last||a[1].at-b[1].at);
+      for(const [a,line] of lines){
+        if(used===3)break;
+        if(line.read>=12){
+          if(t-line.last<Math.max(9,db.cadence||0)||line.repeat||a.state!=='working')continue;
+          line.read=0;line.repeat=true;
+        }
+        if(placeMessage(bubbles[used],a,line.text,boxes)){
+          line.read+=line.last<0?0:Math.min(.25,t-line.last);line.last=t;
+          bubbles[used++].hidden=false;
+        }
       }
     }
-    if(bubble.hidden===show)bubble.hidden=!show;
+    for(;used<bubbles.length;used++)bubbles[used].hidden=true;
   }
   $('porter').onclick=()=>{
     if(!db.speed){$('sceneNote').hidden=false;$('sceneNote').textContent=tr('Для доставки чая включи анимацию');return}
@@ -304,11 +395,16 @@
     if(hero){navigate(hero.x,hero.y,1);scene.spill(t,actors,hero.id)}
   };
   function talks(){
+    $('cadence').hidden=isDemo()||!db.talk;
     $('talk').setAttribute('aria-pressed',String(db.talk));
     $('talk').title=db.talk?tr('Скрыть реплики'):tr('Показывать короткие реплики');
   }
   talks();
-  $('talk').onclick=()=>{db.talk=!db.talk;talks();save();tick()};
+  $('cadence').value=String(db.cadence||0);
+  $('cadence').onchange=()=>{db.cadence=Number($('cadence').value);save()};
+  $('talk').onclick=()=>{
+    db.talk=!db.talk;quotes=db.talk;clearSpeech();selectRoom();talks();save();observeSpeech();list();refresh?.();tick();
+  };
   function updateModel(a){
     const parts=[a.model||tr('Модель —'),a.effort?tr('Усилие ')+a.effort:tr('Усилие —')];
     return parts.join('  ·  ');
@@ -433,6 +529,7 @@
     else if(z===7)navigate(334,172,1.63);
     else if(z===8)navigate(1198,172,1.63);
     else if(z===9)navigate(763,1006,1.4);
+    else if(z===10||z===11)navigate(map.width/2,z===10?-400:map.height+400,Math.max(view.h/1552,Math.min(view.w/1536,view.h/1152))/view.base);
     else navigate(...HubWorld.destinations[z]);
   };
   $('in').onclick=()=>zoomBy(1.25);
@@ -481,7 +578,7 @@
       const b=node('button'),canvas=node('canvas');
       canvas.width=104;canvas.height=74;
       pictures.push([canvas.getContext('2d'),k]);
-      b.append(canvas,node('span','',GuildFauna.names[k][GuildText.lang==='en'?1:0]),node('small','',tr(GuildFauna.hint(k))));
+      b.append(canvas,node('span','',GuildText.lang==='fr'?tr(GuildFauna.names[k][0]):GuildFauna.names[k][GuildText.lang==='en'?1:0]),node('small','',tr(GuildFauna.hint(k))));
       b.onclick=()=>{
         guide.close();
         const [x,y]=GuildFauna.habitat(k);
@@ -520,8 +617,12 @@
       if(target){view.center(target.x,target.y-28);paintMap()}
       if(!target?.walking)following=null;
     }
-    if(sky.due(t)&&db.speed)changeTheme(theme);
-    if(sky.fading)sky.paint(backdrop,map,view,t);
+    const lighting=db.speed&&sky.advance(map,t,view);
+    if(lighting){
+      if(lighting.thumb)updateMini();
+      if(lighting.label)skyLabel();
+      sky.paint(backdrop,map,view,t);
+    }
     audio.update(sky,view,t);
     scene.step(actors,t,dt,view,db.talk&&db.speed);
     draw();
@@ -611,6 +712,24 @@
     a.location.textContent=occupation+(zone?' · '+place:'');
     a.location.title=[occupation,a.agent,place].join(' · ');
   }
+  const expanded=new Set();
+  function clearFilters(){
+    filter='';for(const id of ['searchTeam','modelFilter','branchFilter'])$(id).value='';
+    $('sortTeam').value='priority';
+  }
+  function options(id,label,values){
+    const select=$(id),old=select.value;
+    const unique=[...new Set(values.filter(Boolean))].sort();
+    select.replaceChildren(new Option(tr(label),''),...unique.map(v=>new Option(v,v)));
+    select.value=unique.includes(old)?old:'';
+    select.hidden=unique.length<2;
+  }
+  $('searchTeam').oninput=list;
+  for(const id of ['sortTeam','modelFilter','branchFilter'])$(id).onchange=list;
+  function tips(){
+    $('hints').hidden=!db.hints;$('help').setAttribute('aria-expanded',String(!!db.hints));
+  }
+  tips();$('help').onclick=()=>{db.hints=!db.hints;tips();save();resize()};
   function member(a){
     const card=node('div','member');card.dataset.state=a.state;card.classList.toggle('current',focus===a.id);a.row=card;
     const selected=focus&&team.find(b=>b.id===focus);
@@ -642,7 +761,28 @@
       eye.title=tr('Экран терминала · ')+a.alias;eye.setAttribute('aria-label',eye.title);eye.onclick=()=>watch(a);
       tools.append(eye);
     }
-    tools.append(editBtn);
+    const details=node('button','edit disclosure',expanded.has(a.id)?'⌃':'⌄');
+    details.title=tr('Подробнее')+' · '+a.alias;details.setAttribute('aria-label',details.title);
+    details.setAttribute('aria-expanded',String(expanded.has(a.id)));
+    details.onclick=()=>{if(expanded.has(a.id))expanded.delete(a.id);else expanded.add(a.id);list()};
+    tools.append(details,editBtn);
+    card.onmouseenter=()=>a.button?.classList.add('beacon');
+    card.onmouseleave=()=>a.button?.classList.remove('beacon');
+    if(expanded.has(a.id)){
+      card.classList.add('expanded');
+      const info=node('div','moreInfo'),links=team.filter(b=>b.parentId===a.id||a.parentId===b.id);
+      info.append(node('strong','',[a.agent,tr(roles[a.role]||Hall.jobs[a.job])].filter(Boolean).join(' · ')));
+      const recent=a.note||utterances.get(a.id)?.text;
+      if(recent&&db.talk)info.append(node('p','',tr('Последняя реплика')+' · '+recent));
+      if(links.length)info.append(node('div','',tr('Связи')));
+      for(const b of links){
+        const jump=node('button','relation',(a.parentId===b.id?'↑ ':'↓ ')+b.alias);
+        jump.onclick=()=>locate(b);info.append(jump);
+      }
+      for(const e of events.filter(e=>e.id===a.id).slice(0,3))
+        info.append(node('div','',new Date(e.at).toTimeString().slice(0,5)+' · '+tr(e.text)));
+      card.append(find,tools,info);$('crew').append(card);return;
+    }
     card.append(find,tools);$('crew').append(card);
   }
   function list(){
@@ -652,18 +792,23 @@
       $(value).textContent=team.filter(a=>HubLog.group(a.state)===value).length;
       b.setAttribute('aria-pressed',String(filter===value));
     }
-    $('all').textContent=filter?tr('Снять фильтр'):tr('Все агенты');
-    $('all').disabled=!filter;
-    const displayed=team.filter(a=>!filter||HubLog.group(a.state)===filter);
+    options('modelFilter','Все модели',team.map(a=>a.model));
+    options('branchFilter','Все ветки',team.map(a=>a.branch));
+    const q=$('searchTeam').value.toLowerCase().trim(),model=$('modelFilter').value,branch=$('branchFilter').value;
+    const sort=$('sortTeam').value,active=!!(filter||q||model||branch||sort&&sort!=='priority');
+    const displayed=team.filter(a=>(!filter||HubLog.group(a.state)===filter)&&(!model||model===a.model)&&(!branch||branch===a.branch)&&
+      (!q||[a.alias,a.title,a.agent,a.model,a.branch,a.effort,tr(Hall.jobs[a.job])].join(' ').toLowerCase().includes(q)));
+    $('all').textContent=active?tr('Снять фильтр')+' · '+displayed.length:tr('Все агенты');
+    $('all').disabled=!active;
     const priority=a=>HubLog.group(a.state)==='waiting'?0:a.role==='lead'?1:a.role==='aide'?2:a.state==='working'?3:4;
-    displayed.sort((a,b)=>priority(a)-priority(b));
+    displayed.sort((a,b)=>sort==='name'?a.alias.localeCompare(b.alias,GuildText.lang):sort==='long'?a.since-b.since:sort==='new'?b.since-a.since:priority(a)-priority(b));
     for(const a of displayed)member(a);
-    if(!displayed.length)crew.append(node('p','',filter?tr('Нет агентов с этим статусом'):tr('Агенты появятся здесь')));
+    if(!displayed.length)crew.append(node('p','',(q||model||branch)?tr('Нет совпадений'):filter?tr('Нет агентов с этим статусом'):tr('Агенты появятся здесь')));
   }
   document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{
     filter=filter===b.dataset.filter?'':b.dataset.filter;list();
   });
-  $('all').onclick=()=>{filter='';list()};
+  $('all').onclick=()=>{clearFilters();list()};
   function showHistory(){
     const ul=$('events');ul.replaceChildren();
     $('history').hidden=events.length<=3;
@@ -673,12 +818,20 @@
       const li=node('li'),date=new Date(e.at);
       const clock=node('time','',date.toTimeString().slice(0,5));clock.title=date.toLocaleString(GuildText.lang);
       li.dataset.state=e.state;
+      const actor=team.find(a=>a.id===e.id);
+      if(actor){
+        li.setAttribute('role','button');li.tabIndex=0;li.onclick=()=>locate(actor);
+        li.onkeydown=ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();li.onclick()}};
+      }
       li.append(clock,node('span','',(team.find(a=>a.id===e.id)?.alias||GuildText.name(e.name))+' · '+tr(e.text)));ul.append(li);
     }
     if(!events.length)ul.append(node('p','',tr('Пока нет событий')));
   }
   $('history').onclick=()=>{historyOpen=!historyOpen;showHistory()};
   setInterval(()=>{
+    if(Object.values(db.config).map(cfg=>HearthLedger.prune(cfg)).some(Boolean)){
+      scene.trophies=config().ledger?.items||[];save();if(cabinet.open)fillCabinet();
+    }
     if(!minimized&&!document.hidden)for(const a of team)if(a.age)a.age.textContent=' · '+HubLog.elapsed(a);
   },15000);
   function render(){
@@ -686,7 +839,7 @@
     const old=key===sceneID?actors:[];
     const changed=key!==sceneID;
     if(changed&&monitor.open){clearWatch();monitor.close()}
-    if(changed){stopFlight();quotes=false;selectRoom();scene=new GuildLife.Scene();page=0;sceneID=key;filter='';focus=null;following=null;historyOpen=false;view.home()}
+    if(changed){stopFlight();clearFilters();expanded.clear();clearSpeech();quotes=db.talk;selectRoom();scene=new GuildLife.Scene();page=0;sceneID=key;filter='';focus=null;following=null;historyOpen=false;view.home()}
     if(edit&&edit.key!==key)$('editor').close();
     $('rooms').replaceChildren(...rooms().map(v=>new Option(demo&&['caravel','meridian','vault','autumn3'].includes(v.id)?tr(v.name):v.name,v.id)));
     if(demo)$('rooms').add(new Option(tr('＋ Новый проект'),'+'));
@@ -698,7 +851,7 @@
     $('source').textContent=demo?tr('Демо'):issue?tr('Нет связи'):'Orca';
     $('source').classList.toggle('live',!demo&&!issue);
     $('notice').textContent=demo||!issue?'':tr(issue)+(issueCode?' ('+issueCode+')':'');
-    $('quotes').hidden=demo||bridge.type!=='window'||!r;
+    $('cadence').hidden=demo||!db.talk;
     $('mishap').hidden=!demo;
     $('mishap').disabled=!db.speed;
     $('sceneNote').hidden=true;
@@ -726,15 +879,19 @@
     $('page').textContent=(page+1)+' / '+total;
     $('prev').disabled=!page;$('next').disabled=page>=total-1;
     events=log.observe(key,team);
+    const example=demo&&['caravel','meridian','vault','autumn3'].includes(r?.id);
+    if(r&&HearthLedger.observe(settings,team,example))save();
+    scene.trophies=settings.ledger?.items||[];
+    if(cabinet.open){if(changed)cabinet.close();else fillCabinet()}
     actors=team.filter(a=>a.pinned||a.page===page);
-    scene.observe(team,actors,demo,t);
+    scene.observe(team,actors,demo,t);observeSpeech();
     for(const a of actors){
       const prev=old.find(b=>b.id===a.id);
-      if(prev&&prev.role===a.role)Object.assign(a,{x:prev.x,y:prev.y,dest:prev.dest,path:prev.path,walking:prev.walking,called:prev.called,gait:prev.gait});
+      if(prev&&prev.role===a.role)Object.assign(a,{x:prev.x,y:prev.y,dest:prev.dest,path:prev.path,walking:prev.walking,called:prev.called,gait:prev.gait,vacant:prev.slot===a.slot?prev.vacant:null,settled:prev.slot===a.slot&&prev.settled});
       else if(old.length&&db.speed&&!a.pinned)Object.assign(a,{x:768,y:794});
       mark(a);
     }
-    $('roomInfo').textContent=GuildText.lang==='en'?'On map '+actors.length+' of '+n:'На карте '+actors.length+' из '+n;
+    $('roomInfo').textContent=GuildText.lang==='en'?'On map '+actors.length+' of '+n:GuildText.lang==='fr'?'Sur la carte '+actors.length+' sur '+n:'На карте '+actors.length+' из '+n;
     list();showHistory();
     if(plan.open){if(changed)plan.close();else fillPlan()}
     if(pick){if(pick.key===key&&actors.some(a=>a.id===pick.id&&!a.pinned))labelSeats();else stopPick()}
@@ -805,8 +962,14 @@
     $('nickname').value=a.alias;
     const person=config().people[a.key]||{};
     $('duty').value=person.role||'';
-    $('model').value=isDemo()?a.model:person.model||'';
-    $('effort').value=isDemo()?a.effort:person.effort||'';
+    // Only explicit overrides belong in storage. Show the current Orca values even after clearing an override.
+    const detected=isDemo()?null:room().agents.find(p=>p.id===a.id);
+    for(const field of ['model','effort']){
+      const input=$(field),auto=detected?.[field];
+      input.value=isDemo()?a[field]:person[field]||'';
+      input.placeholder=auto||tr(field==='model'?'Не указана':'Не указано');
+      input.title=auto||'';
+    }
     $('realMeta').textContent=isDemo()?'':updateModel(a)+' · '+(tr(roles[a.role])||tr('Исполнитель'))+tr('. Введённые вручную значения заполнят пропуски в данных Orca.');
     $("taskLabel").hidden=!isDemo();$("taskName").value=a.title||""; $("task").textContent=isDemo()?"":a.agent+(a.title?" · "+a.title:"");
     fill($('job'),Hall.jobs,a.job);
@@ -918,5 +1081,5 @@
   render();
   resize(); if(typeof ResizeObserver!=="undefined")new ResizeObserver(resize).observe(stage);
   else window.addEventListener("resize",resize);
-  refresh=bridge.connect(receive);
+  refresh=bridge.connect(receive,()=>db.talk&&!isDemo()&&!document.hidden&&!minimized);
 })();

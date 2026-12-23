@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "hearth-hall",
   "name": "Очаг",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Пиксельная карта проекта, задачи и статусы агентов активного пространства Orca.",
   "engines": { "orca": ">=1.4.291" },
   "execution": "trusted-worker",
