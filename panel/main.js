@@ -42,7 +42,7 @@
   let theme,focus=null,following=null,filter='',historyOpen=false,events=[],team=[],raf=0;
   const log=new HubLog.Journal();
   const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2);
-  let quotes=false;
+  let quotes=false,looked=false;
   GuildPaths.shuffle(Date.now()%4e9);
   function selectRoom(){
     if(bridge.type!=='window')return;
@@ -68,7 +68,7 @@
   const sky=new GuildWeather.Sky(0),audio=new HearthSound();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const smooth=()=>!!db.speed&&!reduced.matches&&!minimized&&!document.hidden;
-  let journey=null,quiet=null,figures=[];
+  let journey=null,quiet=null,figures=[],star=null;
   const point=a=>[a.x,a.y-50];
   const needs=a=>a.state==='waiting'||a.state==='blocked';
   const outside=a=>quiet!=null&&!needs(a)&&HubWorld.zone(a.x,a.y)!==quiet;
@@ -160,19 +160,37 @@
       b.style.left=x/6.4+'%';b.style.top=y/1.76+'%';
       b.title=(hero?.alias||tr(Hall.jobs[item.job]))+' · '+tr(['Бронза','Серебро','Золото'][item.grade])+' · '+new Date(item.at).toLocaleDateString(GuildText.lang);
       b.setAttribute('aria-label',b.title);
+      b.classList.toggle('lit',item===star);
       b.onclick=()=>{
-        const index=scene.trophies.indexOf(item),row=$('honours').children[index];
-        if(!row)return;
-        for(const li of $('honours').children)li.classList.toggle('starred',li===row);
-        row.scrollIntoView({block:'nearest'});row.tabIndex=-1;row.focus?.({preventScroll:true});
+        star=star===item?null:item;atlas();
       };
       links.append(b);
     }
     g.fillStyle='#b9caff66';
     for(let i=0;i<142;i++)g.fillRect((i*183)%640,(i*i*17+31*i)%175,1.6,1.6);
-    HearthJourney.stars(g,figures,0);
+    const chosen=figures.find(p=>p.item===star),lit=chosen&&HearthJourney.chain(figures,chosen);
+    HearthJourney.stars(g,figures,0,1,false,lit&&new Set(lit));
+    starCard(chosen,lit);
+    [...$('honours').children].forEach((li,i)=>li.classList.toggle('starred',!!star&&scene.trophies[i]===star));
     $('progressText').textContent=tr('Завершено')+' · '+count+'  /  '+(next?tr('Дальше')+' · '+tr(next[1])+' ('+next[0]+')':tr('Все украшения открыты'));
     $('visitTown').hidden=!count;
+  }
+  // Nine steps of a long chain, always with the chosen one among them.
+  const around=(list,chosen)=>{const i=Math.max(0,Math.min(list.length-9,list.indexOf(chosen)-4));return list.slice(i,i+9)};
+  // The star that was clicked: whose it is, what it is a part of, and the way to the hero.
+  function starCard(chosen,lit){
+    $('starInfo').hidden=!chosen;if(!chosen)return;
+    const {item}=chosen,hero=team.find(a=>a.key===item.hero),name=key=>team.find(a=>a.key===key)?.alias;
+    $('starFace').replaceChildren(hero?avatar(hero):GuildTrophies.canvas(item.job,item.grade,48,theme));
+    $('starName').textContent=hero?.alias||tr(Hall.jobs[item.job]);
+    $('starMeta').textContent=[GuildTrophies.names[item.job][{ru:0,en:1,fr:2}[GuildText.lang]],tr(['Бронза','Серебро','Золото'][item.grade]),
+      new Date(item.at).toLocaleString(GuildText.lang,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})].join(' · ');
+    $('starChain').replaceChildren(...around(lit.slice().sort((a,b)=>a.item.at-b.item.at),chosen).map(p=>{
+      const b=node('button',p===chosen?'on':'',name(p.item.hero)||tr(Hall.jobs[p.item.job]));
+      b.type='button';b.title=new Date(p.item.at).toLocaleString(GuildText.lang);
+      b.onclick=()=>{star=p.item;atlas()};return b;
+    }));
+    $('starGo').hidden=!hero;$('starGo').onclick=()=>{cabinet.close();locate(hero)};
   }
   let flight=null;
   const view=HubCamera.attach(stage,moveView,()=>{stopFlight();if(journey)finishTrail()},zoomBy);
@@ -276,6 +294,7 @@
     el.style.transform='translate('+Math.round(u)+'px,'+Math.round(v)+'px) translate(-50%,-100%)';
   }
   const cabinet=$('cabinet');
+  cabinet.onclose=()=>{star=null};
   function fillCabinet(){
     atlas();
     const records=config().ledger?.items||[],lang={ru:0,en:1,fr:2}[GuildText.lang];
@@ -311,7 +330,8 @@
     ['fire',155,424,22,'Раздуть огонь'],
     ['cat',1401,410,19,'Погладить кота'],
     ['feed',340,200,41,'Оставить ягоды'],['play',1196,200,41,'Оставить ягоды'],
-    ['trophies',...GuildTrophies.spot,'Полка трофеев']
+    ['trophies',...GuildTrophies.spot,'Полка трофеев'],
+    ['desk',767,500,19,'Карта пяти зон'],['bell',842,498,13,'Кто ждёт ответа']
   ].map(([key,x,y,r,title])=>{
     const el=node('button','hotspot');
     if(key==='trophies')el.onpointermove=e=>{
@@ -323,9 +343,16 @@
       const hero=team.find(a=>a.key===item.hero);
       el.title=[GuildTrophies.names[item.job][{ru:0,en:1,fr:2}[GuildText.lang]],hero?.alias||tr(Hall.jobs[item.job]),new Date(item.at).toLocaleString(GuildText.lang)].join(' · ');
     };
+    if(key==='desk')el.onpointermove=e=>{el.zone=deskZone(el,e);el.title=zoneTitle(el.zone)};
     if(key==='board')el.onpointerenter=el.onpointerleave=e=>{scene.boardHot=e?.type==='pointerenter';draw()};
-    el.onclick=()=>{
+    el.onclick=e=>{
       if(key==='board')return openPlan();
+      if(key==='bell')return nextCall();
+      if(key==='desk'){
+        // From the keyboard the map leads to the zone that needs a person most.
+        const busiest=['waiting','working','done'].map(s=>scene.zones?.findIndex(z=>z.state===s)).find(i=>i>=0);
+        return navigate(...HubWorld.destinations[e?.detail?deskZone(el,e):busiest??0]);
+      }
       if(key==='trophies')return openCabinet();
       if(!db.speed){$('sceneNote').textContent=tr('Выбери частоту анимации');$('sceneNote').hidden=false;return}
       scene[key]=t;audio.accent(key);draw();
@@ -342,11 +369,67 @@
       el.title=tr(title);el.setAttribute('aria-label',el.title);
       if(el.hidden)continue;
       const size=Math.max(25,r*2*view.scale);
-      el.style.width=el.style.height=size+'px';
+      el.style.width=(spot.key==='desk'?76*view.scale:size)+'px';el.style.height=size+'px';
+      if(spot.key==='bell'){
+        const waits=team.filter(needs);
+        if(waits.length)el.title=tr('Ждут тебя')+': '+waits.map(a=>a.alias).join(', ');
+        el.setAttribute('aria-label',el.title);
+      }
       el.style.transform='translate('+roundPx(u)+'px,'+roundPx(v)+'px) translate(-50%,-50%)';
     }
   }
   const roundPx=Math.round;
+  function deskZone(el,e){
+    const box=el.getBoundingClientRect(),u=(e.clientX-box.left)/box.width,v=(e.clientY-box.top)/box.height;
+    return v<.3?3:v>.72?4:u<.31?1:u>.69?2:0;
+  }
+  function zoneTitle(i){
+    const z=scene.zones?.[i],name=tr(HubWorld.names(theme)[i]);
+    return !z?.state?name+' · '+tr('Свободно'):name+' · '+[['working','В работе'],['waiting','Ждут тебя'],['done','Отдых']].filter(([k])=>z[k]).map(([k,label])=>tr(label)+' '+z[k]).join(' · ');
+  }
+  const calls=()=>team.filter(needs).sort((a,b)=>a.since-b.since);
+  // The bell on the desk: first whoever has waited longest, then the next one.
+  function nextCall(){
+    const list=calls();
+    scene.rung=t;
+    if(list.length)locate(list[(list.findIndex(a=>a.id===focus)+1)%list.length]);
+    else{$('sceneNote').textContent=tr('Никто не ждёт');$('sceneNote').hidden=false;draw()}
+  }
+  // Marks at the edge of the map for those who wait outside the window or on another page.
+  // They only point. The camera moves after a click.
+  const marks=new Map();
+  function callers(){
+    const box=$('callers'),list=pick?[]:calls(),short=slim;
+    const near=list.map(a=>actors.find(b=>b.id===a.id)).filter(a=>a?.x!=null),far=list.filter(a=>!a.pinned&&a.page!==page);
+    const out=HearthSignals.markers(view,near,short?{l:27,r:27,t:27,b:27}:{l:34,r:34,t:84,b:84}).slice(0,5);
+    for(const m of out)if(!short&&m.x<196&&m.y>view.h-172){if(m.x<60)m.y=view.h-172;else m.x=196}
+    if(far.length)out.push({x:view.w/2,y:view.h-(journey?124:short?30:44),angle:null,ids:far.map(a=>a.id)});
+    const keep=new Set();
+    for(const m of out){
+      const a=team.find(b=>b.id===m.ids[0]),id=(m.angle==null?'page ':'')+a.key+Hall.encode(a.look)+a.charm;keep.add(id);
+      let el=marks.get(id);
+      if(!el){
+        el=node('button','caller');el.type='button';
+        el.append(node('i','ray'),avatar(a),node('b'),node('span'));el.children[2].hidden=el.children[3].hidden=true;marks.set(id,el);box.append(el);
+      }
+      const [ray,,count,name]=el.children;
+      const names=m.ids.map(k=>team.find(b=>b.id===k).alias),said=m.ids.length>1?'+'+(m.ids.length-1):'';
+      if(count.textContent!==said){count.textContent=said;count.hidden=!said}
+      const label=m.angle==null?a.alias+' · '+tr('стр.')+' '+(a.page+1):'';
+      if(name.textContent!==label){name.textContent=label;name.hidden=!label}
+      ray.hidden=m.angle==null;
+      if(m.angle!=null)ray.style.transform='rotate('+Math.round(m.angle*180/Math.PI)+'deg)';
+      const title=names.slice(0,4).join(', ')+' · '+tr(m.ids.length>1?'Ждут тебя':'Ждёт ответа')+' · '+HubLog.elapsed(a);
+      if(el.title!==title){el.title=title;el.setAttribute('aria-label',title)}
+      el.onclick=()=>locate(a);
+      el.style.transform='translate('+roundPx(m.x)+'px,'+roundPx(m.y)+'px) translate(-50%,-50%)';
+    }
+    for(const [id,el] of marks)if(!keep.has(id)){marks.delete(id);el.remove?.()}
+    for(const [id,test] of [['prev',a=>a.page<page],['next',a=>a.page>page]]){
+      const n=far.filter(test).length;
+      if($(id).dataset.wait!==String(n||''))$(id).dataset.wait=String(n||'');
+    }
+  }
   // Choosing a workplace: the whole hub opens, a place lights up under the pointer and a
   // click settles the agent there. Escape, another project or a new page end the choice.
   let pick=null;
@@ -624,7 +707,7 @@
       const u=Math.min(1,(t-journey.at)/2.8);
       if(a&&smooth())HearthJourney.courier(frame,view,journey.from,point(a),u*u*(3-2*u));
     }
-    extras();
+    extras();callers();
     if(lastMini<0||t-lastMini>=.25){drawMini();lastMini=t}
   }
   let screenRatio=1;
@@ -671,6 +754,123 @@
     stage.classList.toggle('wide',$('dashboard').hidden);
     document.body.classList.toggle('wide',$('dashboard').hidden);resize();
   };
+  // Narrow mode: a small live map, the counters and one line per agent, whoever waits on top.
+  // The Linux window shrinks by itself. Inside Orca the user sets the width of the panel.
+  let slim=false;
+  function narrow(){
+    const own=bridge.type==='window',fits=innerWidth<=620;
+    slim=!!db.slim&&(own||fits);
+    $('slim').hidden=!own&&!fits;$('slim').setAttribute('aria-pressed',String(slim));
+    const label=tr(slim?'Обычный вид':'Узкий режим');$('slim').title=label;$('slim').setAttribute('aria-label',label);
+    document.body.classList.toggle('slim',slim);
+  }
+  $('slim').onclick=()=>{
+    db.slim=!slim;save();narrow();
+    if(bridge.type==='window')window.webkit.messageHandlers.hearth.postMessage(slim?'slim':'wide');
+    if(slim)clearFilters();
+    list();resize();
+  };
+  window.addEventListener('resize',()=>{const before=slim;narrow();if(before===slim)return;if(slim)clearFilters();list();resize()});
+  narrow();if(slim&&bridge.type==='window')window.webkit.messageHandlers.hearth.postMessage('slim');
+  // The chronicle of the shift: the lanes of the day and a short replay on a copy of the map.
+  const shiftBook=$('shift'),replay=$('replay');
+  let day=null,playing=null;
+  const spell=ms=>ms>0?HubLog.elapsed({since:0},ms):'—',hour=time=>new Date(time).toLocaleTimeString(GuildText.lang,{hour:'2-digit',minute:'2-digit'});
+  function openShift(){
+    const now=Date.now(),book=isDemo()?HearthShift.sample(team,now):config().shift;
+    const span=HearthShift.lanes(book,now),order=new Map(team.map((a,i)=>[a.key,a.pinned?i-99:i]));
+    span.rows.sort((a,b)=>(order.get(a.key)??99)-(order.get(b.key)??99));
+    const sum=HearthShift.tally(span,scene.trophies),at=time=>(time-span.from)/(span.to-span.from)*100;
+    day={span,prizes:scene.trophies.filter(row=>row.at>=span.from&&row.at<=span.to).map(row=>({...row,pos:HearthShift.progress(span,row.at)})),
+      heroes:span.rows.map(row=>{const a=team.find(a=>a.key===row.key);return {row,a,face:a&&avatar(a)}}),p:1};
+    const best=team.find(a=>a.key===sum.top);
+    $('shiftSum').replaceChildren(...[['Завершено',sum.done],['В работе',spell(sum.work)],['Ждали тебя',spell(sum.wait)],['Дольше всех работал',best?.alias||'—']].map(([label,value])=>{
+      const li=node('li');li.append(node('b','',value),node('span','',tr(label)));return li;
+    }));
+    const box=$('lanesDay'),scale=node('div','hours'),line=node('i','nowLine');
+    const step=[1,2,3,4,6].find(n=>(span.to-span.from)/3600000/n<=6)*3600000,first=new Date(span.from);first.setMinutes(0,0,0);
+    for(let k=+first+3600000;k<span.to;k+=3600000){
+      if(new Date(k).getHours()%(step/3600000)||at(k)<4||at(k)>95)continue;
+      const mark=node('span','',hour(k));mark.style.left=at(k)+'%';scale.append(mark);
+    }
+    const rows=day.heroes.map(({row,a})=>{
+      const lane=node('div','shiftLane'),who=node('button','shiftHero'),bar=node('div','shiftBar');
+      who.type='button';who.disabled=!a;
+      if(a)who.append(avatar(a));who.append(node('span','',a?.alias||tr('Уже ушёл')));
+      if(a){who.title=a.alias;who.onclick=()=>{const here=team.find(b=>b.key===a.key);shiftBook.close();if(here)locate(here)}}
+      for(const [s,from,to] of row.parts){
+        const part=node('i','s'+s);part.style.left=at(from)+'%';part.style.width=Math.max(.4,at(to)-at(from))+'%';
+        part.title=tr(['Отдых','В работе','Ждали тебя'][s])+' · '+hour(from)+'–'+hour(to)+' · '+spell(to-from);bar.append(part);
+      }
+      for(const item of day.prizes)if(item.hero===row.key){
+        const star=node('b','shiftStar','✦');star.style.left=at(item.at)+'%';star.title=tr('ход завершён')+' · '+hour(item.at);bar.append(star);
+      }
+      lane.append(who,bar);return lane;
+    });
+    const rail=node('div','rail');rail.append(line);day.line=line;
+    box.replaceChildren(scale,...rows,rail);
+    const empty=!rows.length;
+    if(empty)box.replaceChildren(node('p','',tr('Летопись начинается с этой минуты')));
+    $('play').disabled=$('moment').disabled=empty;
+    replay.width=720;replay.height=540;
+    if(!shiftBook.open)shiftBook.showModal();
+    moment(1);
+    if(!empty&&smooth())play();else playLabel();
+  }
+  function moment(p){
+    day.p=Math.max(0,Math.min(1,p));
+    const {span}=day,time=HearthShift.clock(span,day.p),g=replay.getContext('2d'),k=720/map.width;
+    $('moment').value=String(Math.round(day.p*1000));$('momentTime').textContent=hour(time);
+    $('moment').setAttribute('aria-valuetext',hour(time));
+    if(day.line)day.line.style.left=(time-span.from)/(span.to-span.from)*100+'%';
+    g.imageSmoothingEnabled=true;g.globalAlpha=1;g.drawImage(map,0,0,720,540);g.fillStyle='#120c2466';g.fillRect(0,0,720,540);
+    const tones=['#8fa9f5','#5fe3a7','#ffc14f'],places=[];
+    for(const {row,a,face} of day.heroes){
+      const s=HearthShift.stateAt(row,time);
+      if(s===3||!a)continue;
+      const [x,y]=a.pinned?GuildLife.seats[a.role]:HubWorld.spots[a.slot];
+      places.push({a,s,face,x:Math.min(692,x*k+(a.pinned?(a.role==='lead'?-9:9):(a.page||0)*17)),y:y*k});
+    }
+    for(const {face,s,x,y} of places.sort((q,w)=>q.y-w.y)){
+      // A ring in steps of two pixels, like the ones on the map.
+      const pulse=s===2?1+.12*Math.sin(day.p*220):1,b=Math.round(4.5*pulse),wide=j=>Math.abs(j)>b?0:Math.round(12.5*pulse*Math.sqrt(1-(j/(b+.5))**2))*2;
+      g.globalAlpha=s?.95:.7;
+      for(let j=-b;j<=b;j++){
+        const n=wide(j),edge=Math.max(2,n-wide(Math.abs(j)+1)),u=Math.round(x),v=Math.round(y)+2*j;
+        g.fillStyle=tones[s]+'55';g.fillRect(u-n,v,2*n,2);g.fillStyle=tones[s];g.fillRect(u-n,v,edge,2);g.fillRect(u+n-edge,v,edge,2);
+      }
+      g.imageSmoothingEnabled=false;g.drawImage(face,x-23,y-49,46,49);
+      if(s===2){g.fillStyle='#2b1730';g.fillRect(x+13,y-58,15,18);g.fillStyle='#ffc14f';g.fillRect(x+19,y-55,4,7);g.fillRect(x+19,y-46,4,3)}
+    }
+    // A finished turn leaves a star that rises for a moment.
+    g.globalAlpha=1;
+    for(const item of day.prizes){
+      const past=day.p-item.pos,who=places.find(o=>o.a.key===item.hero);
+      if(past<0||past>.05||!who)continue;
+      const f=past/.05,y=who.y-56-34*f;g.globalAlpha=1-f*f;g.fillStyle='#fff1b8';
+      for(const [dx,dy,w,h] of [[-2,-9,4,18],[-9,-2,18,4],[-4,-4,8,8]])g.fillRect(who.x+dx,y+dy,w,h);
+    }
+    g.globalAlpha=1;
+  }
+  function playLabel(){
+    $('play').innerHTML='<svg viewBox="0 0 24 24"><path d="'+(playing?'M8 5v14M16 5v14':'M7 4l13 8-13 8z')+'"/></svg>';
+    const label=tr(playing?'Пауза':'Повтор дня');$('play').title=label;$('play').setAttribute('aria-label',label);
+  }
+  function play(){
+    const run=playing={start:performance.now(),from:day.p>=1?0:day.p,last:0};playLabel();
+    const frame=now=>{
+      if(playing!==run||!shiftBook.open)return;
+      if(document.hidden||minimized)return stopReplay();
+      if(now-run.last>40){run.last=now;moment(run.from+(now-run.start)/16000)}
+      if(day.p>=1)stopReplay();else requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  function stopReplay(){playing=null;playLabel()}
+  $('chronicle').onclick=openShift;
+  $('play').onclick=()=>{if(playing)stopReplay();else play()};
+  $('moment').oninput=()=>{if(playing)stopReplay();moment(+$('moment').value/1000)};
+  shiftBook.onclose=()=>{playing=null;day=null};
   // The pocket atlas reuses the map puppets. Only the current page runs,
   // at most 8 frames/s, and the map takes a break while the book is open.
   const guide=$('guide'),habitats=['Лес','Небо','Река'];
@@ -806,7 +1006,7 @@
     const hit=node('button','actor');hit.dataset.state=a.state;
     if(a.pinned)hit.dataset.duty=a.role;
     hit.append(node('span','',a.pinned?(a.role==='lead'?'♛ ':'✦ ')+tr(roles[a.role]):a.alias));
-    hit.title=a.alias+' · '+tr(roles[a.role]||Hall.jobs[a.job]);
+    hit.title=a.alias+' · '+tr(roles[a.role]||Hall.jobs[a.job])+(a.branchFlag!=null?' · ⑂ '+a.branch:'');
     hit.setAttribute('aria-label',hit.title+' · '+tr(Hall.statuses[a.state]));
     hit.classList.toggle('current',focus===a.id);
     terminalMenu(hit,a);hit.onclick=()=>customize(a);$('buttons').append(hit);a.button=hit;
@@ -835,6 +1035,13 @@
     const place=a.slot===8?tr('Кухня'):a.slot===10?tr('Звёздный архив'):tr(HubWorld.names(theme)[zone]);
     a.location.textContent=occupation+(zone?' · '+place:'');
     a.location.title=[occupation,a.agent,place].join(' · ');
+  }
+  // The pennants go together with the names under the heroes.
+  function hoist(){for(const a of team)a.flag=db.names?a.branchFlag:null}
+  function flagged(el,a){
+    if(a.branchFlag==null)return el;
+    const {color,shape}=HearthSignals.look(a.branchFlag);
+    el.style.setProperty?.('--flag',color);el.dataset.flag=shape;return el;
   }
   const expanded=new Set();
   function clearFilters(){
@@ -873,7 +1080,7 @@
     if(a.tool&&a.state==='working')time.append(node('span','tool',' · '+a.tool));
     if(a.pinned)card.dataset.duty=a.role;
     copy.append(name,line,meta,time);
-    if(a.branch){const branch=node('div','branch','⑂ '+a.branch);branch.title=a.branch;copy.append(branch)}find.append(av,copy);
+    if(a.branch){const branch=node('div','branch','⑂ '+a.branch);branch.title=a.branch;copy.append(flagged(branch,a))}find.append(av,copy);
     find.title=[a.title||Hall.jobs[a.job],a.agent,updateModel(a),a.tool,a.source].filter(Boolean).join(' · ');find.onclick=()=>locate(a);
     const editBtn=node('button','edit');
     editBtn.innerHTML='<svg viewBox="0 0 24 24"><path d="m4 16 12-12 4 4-12 12-5 1 1-5zM14 6l4 4"/></svg>';
@@ -953,9 +1160,12 @@
   }
   $('history').onclick=()=>{historyOpen=!historyOpen;showHistory()};
   setInterval(()=>{
+    // A day nobody asked about is over for every project.
+    for(const cfg of Object.values(db.config))if(cfg.shift?.at<Date.now()-86400000)delete cfg.shift;
     if(Object.values(db.config).map(cfg=>HearthLedger.prune(cfg)).some(Boolean)){
       scene.trophies=config().ledger?.items||[];figures=HearthJourney.constellation(scene.trophies);save();if(cabinet.open)fillCabinet();
     }
+    if(!isDemo()&&!issue&&team.length&&!minimized&&!document.hidden&&HearthShift.note(config(),team))save();
     if(!minimized&&!document.hidden)for(const a of team)if(a.age)a.age.textContent=' · '+HubLog.elapsed(a);
   },15000);
   function render(){
@@ -997,6 +1207,13 @@
       if(!person?.alias)a.alias=GuildText.name(a.alias);
       if(demo&&!a.customTitle)a.title=tr(a.title);
     }
+    const colours=HearthSignals.flags(team.map(a=>a.branch),settings.flags);
+    if(!demo&&JSON.stringify(colours.book)!==JSON.stringify(settings.flags||[])){settings.flags=colours.book;save()}
+    // One branch for everybody needs no flags.
+    for(const a of team)a.branchFlag=colours.of.size>1&&a.branch?colours.of.get(a.branch):null;
+    hoist();
+    if(!demo&&r&&HearthShift.note(settings,team,Date.now(),changed||looked,!!issue))save();
+    looked=false;
     if(!team.some(a=>a.id===focus))focus=null;
     const workers=team.filter(a=>!a.pinned);
     const total=Math.max(1,Math.ceil(workers.length/Hall.capacity));
@@ -1013,8 +1230,10 @@
     if(changed){journey=null;quiet=null}
     modes();
     if(cabinet.open){if(changed)cabinet.close();else fillCabinet()}
+    if(changed&&shiftBook.open)shiftBook.close();
     actors=team.filter(a=>a.pinned||a.page===page);
     scene.observe(team,actors,demo,t);observeSpeech();
+    scene.zones=HearthSignals.zones(actors,a=>a.pinned?0:HubWorld.zone(...HubWorld.spots[a.slot]));
     for(const a of actors){
       const prev=old.find(b=>b.id===a.id);
       if(prev&&prev.role===a.role)Object.assign(a,{x:prev.x,y:prev.y,dest:prev.dest,path:prev.path,walking:prev.walking,called:prev.called,gait:prev.gait,vacant:prev.slot===a.slot?prev.vacant:null,settled:prev.slot===a.slot&&prev.settled});
@@ -1039,7 +1258,7 @@
     $('buttons').classList.toggle('noNames',!db.names);
     $('tags').setAttribute('aria-pressed',String(db.names));
   }
-  tags();$('tags').onclick=()=>{db.names=!db.names;tags();placeSeats();save()};
+  tags();$('tags').onclick=()=>{db.names=!db.names;tags();hoist();placeSeats();draw();save()};
   $('full').hidden=!document.fullscreenEnabled;
   $('full').onclick=async()=>{
     try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
@@ -1155,8 +1374,8 @@
   document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
   $('editor').onclose=()=>{edit=null;last=0;tick()};
   $('newRoom').onclose=()=>{last=0;tick()};
-  window.hearthHidden=value=>{minimized=value;last=0;tick()};
-  document.addEventListener('visibilitychange',()=>{last=0;tick();if(!document.hidden&&!isDemo())refresh?.()});
+  window.hearthHidden=value=>{minimized=value;looked||=!value;last=0;tick()};
+  document.addEventListener('visibilitychange',()=>{looked||=!document.hidden;last=0;tick();if(!document.hidden&&!isDemo())refresh?.()});
   let previous;
   function receive(data){
     const json=JSON.stringify(data);if(previous===json)return;
@@ -1216,7 +1435,7 @@
     });
     fill($('zone'),areaNames(),$('zone').value);
     fill($('location'),Hall.regions,$('location').value);
-    talks();soundLabel();if(bridge.type==='window')selectRoom();
+    talks();soundLabel();narrow();if(bridge.type==='window')selectRoom();
     save();render();resize();
   };
   render();

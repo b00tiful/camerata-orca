@@ -25,11 +25,55 @@ const Atelier = (() => {
     ['#853b37','#ae593f','#db8850'],['#502334','#7b3c36','#ac5940']
   ];
   let g;
-  function r(x,y,w,h,c){g.fillStyle=c;g.fillRect(round(x),round(y),w,h)}
+  // The matrix of the current drawing in the world, and the pixel layer while one is open.
+  let m=[1,0,0,1,0,0],px=null;
+  const step=([a,b,c,d,e,f],x,y,s,q)=>{
+    const u=cos(q)*s,v=sin(q)*s;
+    return [a*u+c*v,b*u+d*v,c*u-a*v,d*u-b*v,a*x+c*y+e,b*x+d*y+f];
+  };
+  // Everything inside is drawn on a grid with hard steps. Without a size one unit is one pixel.
+  function pixel(size,draw,whole=true,x=0,y=0,drop=0){
+    if(px||!GuildPixels.ready())return draw();
+    const [a,b,c,d,e,f]=m,q=a*d-b*c,unit=size||Math.hypot(a,b);
+    if(!q)return;
+    g.save();g.transform(d/q,-b/q,-c/q,a/q,(c*f-d*e)/q,(b*e-a*f)/q);
+    GuildPixels.begin(unit,a*x+c*y+e,b*x+d*y+f+drop*unit,whole);px=GuildPixels;
+    try{draw()}finally{px=null;GuildPixels.end(g);g.restore()}
+  }
+  // A line, a ring or a turned part outside of any layer gets a small layer of its own, in the
+  // units it is drawn in but never finer than the map. So nothing on the map has smooth edges.
+  function solo(x,y,draw){
+    if(px||!GuildPixels.ready())return false;
+    const fine=Math.hypot(m[0],m[1])<1;
+    pixel(fine?1:0,draw,fine,round(x),round(y),64);
+    return true;
+  }
+  // A part of the world around one place, on the grid of the map.
+  function grid(x,y,draw){
+    x=round(x);y=round(y);local(x,y,1,0,()=>pixel(1,()=>local(-x,-y,1,0,draw)));
+  }
+  function mirror(side,draw,x=0){
+    const old=m,[a,b,c,d,e,f]=m;m=[a*side,b*side,c,d,a*x+e,b*x+f];
+    if(px)draw();else{g.save();g.translate(x,0);g.scale(side,1);draw();g.restore()}
+    m=old;
+  }
+  // A body in motion leans by whole rows of pixels, it is never turned.
+  function tilt(angle,draw){
+    if(!angle)return draw();
+    const turn=()=>{const old=m,[a,b,c,d,e,f]=m;m=[a,b,c-a*angle,d-b*angle,e,f];draw();m=old};
+    if(px)turn();else if(!GuildPixels.ready())draw();else pixel(0,turn,false);
+  }
+  function r(x,y,w,h,c){
+    if(px)return px.rect(m,round(x),round(y),w,h,c,false,c===ink);
+    g.fillStyle=c;g.fillRect(round(x),round(y),w,h);
+  }
   function pill(x,y,w,h,c){
+    if(px)return px.rect(m,round(x),round(y),w,h,c,true,c===ink);
     r(x+1,y,w-2,h,c);r(x,y+1,1,h-2,c);r(x+w-1,y+1,1,h-2,c);
   }
   function line(x,y,X,Y,c,w=1){
+    if(px)return px.line(m,x,y,X,Y,c,w,c===ink);
+    if(solo((x+X)/2,(y+Y)/2,()=>line(x,y,X,Y,c,w)))return;
     g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.strokeStyle=c;g.lineWidth=w;g.stroke();
   }
   // A stroke antialiases inside the costume atlas and then gets magnified.
@@ -38,25 +82,36 @@ const Atelier = (() => {
     for(let i=0;i<=n;i++)r(x+(X-x)*i/n-w/2,y+(Y-y)*i/n-w/2,w,w,c);
   }
   function poly(points,fill,stroke,w=1){
+    if(!points.length)return;
+    if(px)return px.poly(m,points,fill,stroke,w);
+    if(solo(...points[0],()=>poly(points,fill,stroke,w)))return;
     g.beginPath();points.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();
     if(fill){g.fillStyle=fill;g.fill()}
     if(stroke){g.strokeStyle=stroke;g.lineWidth=w;g.stroke()}
   }
   function circle(x,y,a,b,fill,edge,w=1){
+    if(px)return px.ellipse(m,x,y,a,b,fill,edge,w);
+    if(solo(x,y,()=>circle(x,y,a,b,fill,edge,w)))return;
     g.beginPath();g.ellipse(x,y,a,b,0,0,tau);
     if(fill){g.fillStyle=fill;g.fill()}
     if(edge){g.strokeStyle=edge;g.lineWidth=w;g.stroke()}
   }
   function light(x,y,size,c){
+    // Glow stays soft. It lies over everything that was drawn before it.
+    if(px){px.end(g);const s=Math.hypot(m[0],m[1]);[x,y,size]=[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5],size*s]}
     const radial=g.createRadialGradient(x,y,0,x,y,size);
     radial.addColorStop(0,c);radial.addColorStop(1,c.slice(0,7)+'00');
-    r(x-size,y-size,size*2,size*2,radial);
+    g.fillStyle=radial;g.fillRect(round(x-size),round(y-size),size*2,size*2);
   }
   function sparkle(x,y,c,l=3){
+    if(px)return px.star(m,x,y,c,l);
     r(x-l,y,l*2+1,1,c);r(x,y-l,1,l*2+1,c);r(x-1,y-1,3,3,c);
   }
   function local(x,y,scale,angle,draw){
-    g.save();g.translate(round(x),round(y));g.scale(scale,scale);if(angle)g.rotate(angle);draw();g.restore();
+    if(angle&&solo(x,y,()=>local(x,y,scale,angle,draw)))return;
+    const old=m;m=step(m,round(x),round(y),scale,angle);
+    if(px)draw();else{g.save();g.translate(round(x),round(y));g.scale(scale,scale);if(angle)g.rotate(angle);draw();g.restore()}
+    m=old;
   }
   function head(a,t){
     const {hair,color,extra,dye,skin}=a.look,H=hairs[color],D=dyes[dye],S=skins[skin];
@@ -158,31 +213,42 @@ const Atelier = (() => {
   // One texel per costume pixel. Reuse matching poses across ticks and portraits.
   const blinks=(a,t)=>{const n=Math.floor(t/2.9+a.seed*.31),u=t/2.9+a.seed*.31-n;return u<.045||u>.09&&u<.125&&n%3===0};
   const poses=new Map();
-  let atlasPage,nextPose=0;
-  function person(a,t,p){
+  let atlasPage,upright,nextPose=0;
+  function person(a,t,p,lean=0){
     if(typeof document==='undefined'){paintPerson(a,t,p);return}
     const step=p.walk?round(2*sin(p.phase??t*13)):0;
-    const bob=round(.65*sin(t*3+a.seed)),blink=blinks(a,t);
-    const key=[Hall.encode(a.look),a.gaze,a.back,a.tint,step,bob,blink,p.deskArm,p.left,p.right,p.bend,!!p.walk,!!p.sit,round(sin(t*2)*1.5)].join('|');
+    // How far the crown of the head moves aside. The rows below follow in whole pixels.
+    const bob=p.walk?0:round(.65*sin(t*3+a.seed)),blink=blinks(a,t),shift=round(51*lean);
+    const key=[shift,Hall.encode(a.look),a.gaze,a.back,a.tint,step,bob,blink,p.deskArm,p.left,p.right,p.bend,!!p.walk,!!p.sit,round(sin(t*2)*1.5)].join('|');
     let layer=poses.get(key);
     if(!layer){
       if(!atlasPage){
-        atlasPage=document.createElement('canvas');atlasPage.width=46*12;atlasPage.height=56*10;
+        atlasPage=document.createElement('canvas');atlasPage.width=60*12;atlasPage.height=56*10;
+        upright=document.createElement('canvas');upright.width=60;upright.height=56;
       }
       const before=g,index=nextPose++%120;
-      layer=[(index%12)*46,Math.floor(index/12)*56];
-      g=atlasPage.getContext('2d');
-      g.save();g.clearRect(layer[0],layer[1],46,56);g.translate(layer[0]+23,layer[1]+51);
+      layer=[(index%12)*60,Math.floor(index/12)*56];
+      const [u,v]=shift?[0,0]:layer,page=atlasPage.getContext('2d');
+      g=shift?upright.getContext('2d'):page;
+      g.save();g.clearRect(u,v,60,56);g.translate(u+30,v+52);
       paintPerson(a,t,p);
       if(a.tint){
         g.globalCompositeOperation='source-atop';
-        r(-23,-51,46,56,a.tint);
+        r(-30,-52,60,56,a.tint);
       }
       g.restore();g=before;
+      if(shift){
+        const row=j=>round((52-j)/51*shift);
+        page.clearRect(...layer,60,56);page.imageSmoothingEnabled=false;
+        for(let j=0,k;j<56;j=k){
+          const d=row(j),w=60-Math.abs(d);for(k=j+1;k<56&&row(k)===d;)k++;
+          page.drawImage(upright,Math.max(0,-d),j,w,k-j,layer[0]+Math.max(0,d),layer[1]+j,w,k-j);
+        }
+      }
       if(poses.size>=120)poses.delete(poses.keys().next().value);
       poses.set(key,layer);
     }
-    g.imageSmoothingEnabled=false;g.drawImage(atlasPage,layer[0],layer[1],46,56,-23,-51,46,56);
+    g.imageSmoothingEnabled=false;g.drawImage(atlasPage,layer[0],layer[1],60,56,-30,-52,60,56);
   }
   function paintPerson(a,t,p){
     const {coat,dye,skin}=a.look,D=dyes[dye],S=skins[skin];
@@ -233,7 +299,7 @@ const Atelier = (() => {
     });
   }
   function portrait(ctx,a,w,h,bust=false) {
-    g=ctx;g.clearRect(0,0,w,h);
+    g=ctx;m=[1,0,0,1,0,0];g.clearRect(0,0,w,h);
     if(bust){local(w/2,h+22,2,0,()=>person({...a,seed:1},0,{}));return}
     // Whole multiples only: a costume texel never lands between two pixels.
     local(w/2,h*.97,Math.max(1,Math.floor(Math.min(w/36,h/50))),0,()=>person({...a,seed:1},0,{}));
@@ -372,13 +438,11 @@ const Atelier = (() => {
   }
   function book(x,y,t,scale=1,dye='#864085'){
     local(x,y,scale,0,()=>{
-      for(const side of [-1,1]){
-        g.save();g.scale(side,1);
+      for(const side of [-1,1])mirror(side,()=>{
         poly([[0,6],[1,-6],[7,-10],[18,-8],[18,7],[7,6],[1,9]],dye,ink,2);
         poly([[0,4],[0,-7],[7,-10],[16,-9],[16,4],[7,3],[1,6]],'#ffe5ac');
         for(let i=0;i<4;i++)r(4,-6+2*i,7+(i*7)%6,1,'#ad6751');
-        g.restore();
-      }
+      });
       const p=t%2.6;
       if(p<.65){
         const x=17*cos(p*Math.PI/.65);
@@ -389,7 +453,7 @@ const Atelier = (() => {
   }
   function familiar(kind,t,x,y,s=1){
     if(!kind||s<=0)return;
-    local(x+sin(t*1.9)*3,y+cos(t*3)*3,s,0,()=>{
+    local(x+sin(t*1.9)*3,y+cos(t*3)*3,s,0,()=>pixel(0,()=>{
       if(kind===4){book(0,0,t,.48);return}
       if(kind===2){
         line(-6,7,7,-8,ink,3);
@@ -413,7 +477,7 @@ const Atelier = (() => {
       }else if(kind===9)for(let j=0;j<4;j++)r(3*j-5+sin(t*5+j),1,2,6+round(sin(t*4+j)*2),c);
       if(kind!==5){pill(-6,-5,12,10,ink);pill(-5,-4,10,8,c);r(-3,-4,5,2,ivory)}
       for(const d of [-1,1])r(2*d-1,kind===5?2:-1,2,2,ink);
-    });
+    },false));
   }
   function kitchen(t,a){
     // While the cook is out, knife, pan and ladle carry on by themselves.
@@ -552,6 +616,12 @@ const Atelier = (() => {
   }
   // Desk duets and the six couriers use the same animation clock as the crew.
   function meeting(t,scene,region){
+    const [bx,by]=HubWorld.anchors.command?.bell||[822,489];
+    const nod=t-(scene.rung??-9),tilt=nod<1?round(2*sin(nod*19)*(1-nod)):0;
+    if(scene.alert||scene.crash){
+      light(bx,by,14+sin(7*t)*4,'#ffae3fa9');pill(bx-4+tilt,by-6,9,8,ink);r(bx-3+tilt,by-5,7,6,'#ff862c');
+    }else{pill(bx-4+tilt,by-6,9,8,ink);r(bx-3+tilt,by-5,7,6,'#b07a3c');r(bx-2+tilt,by-5,2,4,'#e2b56c')}
+    r(bx-5,by,11,2,gold);r(bx,by+2,2,2,ivory);
     if(!scene.lead&&!scene.aide)return;
     const plan=Math.floor(t/8)%9,beat=(t%8)/8,q=Math.sin(beat*Math.PI);
     const mail=scene.mail,d=mail?t-mail.at:9;
@@ -559,11 +629,6 @@ const Atelier = (() => {
     const tour=mail&&d<4.85,stamp=tour&&!mail.back&&d<1.4;
     const shine=scene.crash?'#ff6a62':stamp?gold:ice;
     const desk=HubWorld.anchors.command;
-    const [bx,by]=desk?.bell||[822,489];
-    if(scene.alert||scene.crash){
-      light(bx,by,14+sin(7*t)*4,'#ffae3fa9');pill(bx-4,by-6,9,8,ink);r(bx-3,by-5,7,6,'#ff862c');
-      r(bx-5,by,11,2,gold);r(bx,by+2,2,2,ivory);
-    }
     for(const [x,y] of desk?.seals?.slice(0,scene.stamps)||[])sparkle(x,y,gold,2);
     if(left||right){
       light(767,478,45+7*q,shine+'45');
@@ -642,13 +707,13 @@ const Atelier = (() => {
     for(const a of actors){
       if(a.parentId!==focus&&source.parentId!==a.id)continue;
       const height=Math.min(110,Math.abs(a.x-source.x)*.25+39);
-      g.beginPath();g.moveTo(source.x,source.y-62);
-      for(let i=1;i<=32;i++){
-        const p=i/32,x=source.x+(a.x-source.x)*p,y=source.y+(a.y-source.y)*p-62-height*4*p*(1-p);
-        g.lineTo(x,y);
-        if(i===1+Math.floor(t*17)%32)sparkle(x,y,ivory,2);
+      // A thread of whole map pixels with a spark running along it.
+      const n=Math.ceil(Math.hypot(a.x-source.x,a.y-source.y)/3)+24,run=Math.floor(t*n*.53)%n;let u,v;
+      for(let i=0;i<=n;i++){
+        const p=i/n,x=round(source.x+(a.x-source.x)*p),y=round(source.y+(a.y-source.y)*p-62-height*4*p*(1-p));
+        if(x!==u||y!==v)r(x,y,2,2,'#ffd671a8');u=x;v=y;
+        if(i===run)sparkle(x,y,ivory,2);
       }
-      g.strokeStyle='#ffd671a8';g.lineWidth=1.3;g.stroke();
     }
   }
   function courier(scene,t,actors){
@@ -662,6 +727,7 @@ const Atelier = (() => {
     const c=m.back?ice:gold;
     if(h<.74)return;
     if(p===1){
+      grid(x,y,()=>{
       const f=(h-3.81)/1.04;
       for(let j=0;j<7;j++){
         const u=j*tau/7;
@@ -676,6 +742,7 @@ const Atelier = (() => {
         else if(b.job===6)familiar(1,t,x,y-14,.86);
         else{pill(x-12,y-6,24,13,ink);r(x-10,y-4,20,9,'#319da3');r(x-8,y-2,14,1,ice)}
       }
+      });
       return;
     }
     light(x,y,23,c+'82');
@@ -683,7 +750,7 @@ const Atelier = (() => {
       const u=GuildLife.clamp(v+(m.back?1:-1)*j*.014);
       r(a.x+(b.x-a.x)*u,a.y-30+(b.y-45-a.y)*u-324*u*(1-u),2,2,j%2?c:ivory);
     }
-    local(x,y,1,.15*sin(7*t),()=>{
+    local(x,y,1,0,()=>pixel(1,()=>local(0,0,1,.15*sin(7*t),()=>{
       const w=sin(t*17)*7;
       if(m.kind===0){
         poly([[-13,-7],[13,0],[-11,7],[-6,0]],ivory,ink);
@@ -698,7 +765,7 @@ const Atelier = (() => {
         pill(-10,-6,20,13,ink);pill(-9,-5,18,11,ivory);
         line(-9,-5,0,2,'#a06535');line(9,-5,0,2,'#a06535');pill(-2,-1,5,5,'#f04c4e');
       }
-    });
+    })));
   }
 
 
@@ -830,8 +897,8 @@ const Atelier = (() => {
       return;
     }
     if(k===1){
-      const beam=g.createLinearGradient?.(0,-150,0,0);
-      if(beam?.addColorStop){beam.addColorStop(0,'#c06bff00');beam.addColorStop(.6,'#c77bff3a');beam.addColorStop(1,'#f0b8ff80');g.fillStyle=beam;g.fillRect(-34,-150,68,146)}
+      // A pillar of light in even steps.
+      for(let j=0;j<9;j++)r(-34,-150+j*16.3,68,17,'#d490ff'+(8+j*13).toString(16).padStart(2,'0'));
       runeWheel(t*1.5);magic(t);
       for(let j=0;j<12;j++){const v=(t*.5+j/12)%1,u=j*2.4+t*1.4;sparkle(cos(u)*(58-v*34),-8+sin(u)*14-v*126,j%3?'#f3abff':ivory,2+(1-v)*3)}
       familiar(6,t,cos(t*1.3)*52,-92+sin(t*1.3)*16,1.5*q);
@@ -932,13 +999,15 @@ const Atelier = (() => {
   const PI2=Math.PI;
   // The set stands in the same spot with its master and without. Forge, circle and hologram
   // surround the master, everything else has its place on the right.
+  // One pixel of a craft is one pixel of the map.
+  const grain=globalThis.__grain||1;
   function setup(a,t,q){
     const side=a.job>2&&!stations(a);
-    local(side?46:0,0,side?.84:1,0,()=>process(a.job,t+a.seed*.31,q));
+    pixel(grain,()=>local(side?46:0,0,side?.84:1,0,()=>process(a.job,t+a.seed*.31,q)));
   }
   function drawProcess(a,t){
     const [x,y]=post(a);
-    local(x,y,.52,0,()=>{if(a.job<3)circle(0,2,50,11,'#210f2d70');setup(a,t,GuildLife.clamp((t-a.vacant)/.7))});
+    local(x,y,.52,0,()=>{if(a.job<3)pixel(grain,()=>circle(0,2,50,11,'#210f2d70'));setup(a,t,GuildLife.clamp((t-a.vacant)/.7))});
   }
   function drawActor(a,t,company,scene,region){
     const mood=scene?.sky?.look(t);
@@ -953,8 +1022,8 @@ const Atelier = (() => {
         const beat=t-(side<0?.43:0),busy=a.state==='working';
         const wave=busy&&scene?.mail?.sender===a.id&&t-scene.mail.at<1.65;
         const bend=busy?round((1-cos(beat*1.57))*(side===1?1:1.55)):0;
-        local(0,0,2.6,.025*side*bend,()=>person(a,t,{bend,deskArm:busy?side:0,
-          right:[12,wave?-23:-10+round(sin(beat*3)*2)],left:[-12,wave?-23:-10+round(sin(beat*3)*2)]}));
+        local(0,0,2.6,0,()=>person(a,t,{bend,deskArm:busy?side:0,
+          right:[12,wave?-23:-10+round(sin(beat*3)*2)],left:[-12,wave?-23:-10+round(sin(beat*3)*2)]},.025*side*bend));
         if(a.state!=='working')bubble(a.state,t);
         return;
       }
@@ -967,8 +1036,8 @@ const Atelier = (() => {
       a.back=a.walking?!!gait.up&&stepping:guest&&(activity==='gaze'||activity==='warm'&&a.y<500);
       a.gaze=a.back?0:a.walking?(stepping?(Math.abs(gait.hx)>.4?Math.sign(gait.hx):0):gait.look):work.idle?work.look:GuildPaths.glance(t,a.seed);
       const lean=stepping?.05*gait.hx*min(1,gait.v/100)+.018*sin(gait.step*.064):0;
-      if(k===0){smithBack(t);p=smithPose(w)}
-      if(k===1){runeWheel(t);p={left:[-14,round(-16+sin(w*3)*3)],right:[14,round(-16+cos(w*2.3)*3)]}}
+      if(k===0){pixel(grain,()=>smithBack(t));p=smithPose(w)}
+      if(k===1){pixel(grain,()=>runeWheel(t));p={left:[-14,round(-16+sin(w*3)*3)],right:[14,round(-16+cos(w*2.3)*3)]}}
       if(k===2)p={left:[-11,-14],right:[13,round(-18+sin(w*3)*4)]};
       if(k>=3)p={right:[12,round(-14+sin(w*3)*2+sin(w*1.3))]};
       if(k===6){
@@ -989,11 +1058,12 @@ const Atelier = (() => {
       const finishing=k>=0&&k<6&&phase>=14.5;
       if(finishing)p={left:[-13,-14],right:[15,-14-round(4*sin(Math.PI*(phase-14.5)/4.5))]};
       if(k>=3&&!stations(a))setup(a,t,0);
-      local(0,0,2.6,k===6?.065+.06*sin(t*5):lean,()=>person(a,t,p));
+      local(0,0,2.6,0,()=>person(a,t,p,k===6?.065+.06*sin(t*5):lean));
       if(thing){
-        if(thing.act==='gaze')pause('gaze',t);else local(0,0,2.6,0,()=>GuildCurios.draw(kit,thing,age,left,t,...look,region));
+        if(thing.act==='gaze')pixel(grain,()=>pause('gaze',t));else local(0,0,2.6,0,()=>pixel(0,()=>GuildCurios.draw(kit,thing,age,left,t,...look,region),false));
         return;
       }
+      pixel(grain,()=>{
       if(mobile&&a.job!==6)carry(a.job,t);
       if(mobile&&a.job===6){
         pill(10,-20,26,11,ink);pill(12,-18,22,7,'#bb6640');r(17,-23,10,6,gold);r(25,-22,6,4,'#a7dd61');
@@ -1003,6 +1073,7 @@ const Atelier = (() => {
       if(k===2&&!finishing)holo(t);
       if(finishing)finishCraft(k,t,(phase-14.5)/4.5);
       if(k>=6||guest)workbench(a,k,t);
+      });
       if(guest)return;
       if(k<0&&!a.walking&&!mobile){
         if(a.state!=='done')bubble(a.state,t);
@@ -1057,6 +1128,22 @@ const Atelier = (() => {
       });
     });
   }
+  // The five zones on the map of the command desk, in the places they have in the hub:
+  // the hall in the middle, the forge and the library beside it, the observatory above, the yard below.
+  const plots=[[-13,-28,27,7],[-30,-28,16,7],[15,-28,16,7],[-22,-32,45,3],[-22,-20,45,3]];
+  function deskMap(t,zones,region){
+    const [idle,wall]=region==='lab'?['#2b4a63','#6fa9c4']:region==='cave'?['#4d3a63','#a47fc4']:['#d3a662','#8d5a34'];
+    plots.forEach(([x,y,w,h],i)=>{
+      const state=zones?.[i]?.state,pulse=.5+.5*sin(t*4.2);
+      if(state==='waiting')light(x+w/2,y+h/2,13+3*pulse,'#ffb23c77');
+      r(x-1,y-1,w+2,h+2,wall);
+      r(x,y,w,h,state==='waiting'?(pulse>.35?'#ffb43e':'#e2822b'):state==='working'?'#3fbf87':state==='done'?'#6f8ad6':idle);
+      if(state)r(x,y,w,1,state==='waiting'?'#ffe9ae':state==='working'?'#a5f3cb':'#b8c8ff');
+      // One light for everybody at work there, running along the plot.
+      for(let j=0;state==='working'&&j<min(4,zones[i].working);j++)r(x+1+round((t*5+j*w/4+i*3)%(w-3)),y+(h>4?3:1),2,h>4?2:1,'#f2fff4');
+      if(state==='waiting'&&h>4){r(x+(w>>1),y+1,2,3,ink);r(x+(w>>1),y+5,2,1,ink)}
+    });
+  }
   function atlas(t,scene,region){
     const {lerp,clamp}=GuildLife;
     const phase=t%18, toss=phase>=9&&phase<12;
@@ -1084,8 +1171,6 @@ const Atelier = (() => {
       if(lab){
         // A scanning table with two banks of keys.
         for(let j=-30;j<34;j+=6)r(j,-31,1,13,'#32506a');
-        for(let j=-30;j<32;j+=3)r(j,-24+sin(j*.36)*3,2,2,ice);
-        r(round(sin(t)*29),-31,2,13,ivory);
         for(const x of [-69,45]){
           pill(x,-31,24,11,ink);
           for(let j=0;j<12;j++)r(x+2+(j%6)*3,-29+Math.floor(j/6)*4,2,2,j===Math.floor(t*4)%12?ice:trim);
@@ -1098,14 +1183,13 @@ const Atelier = (() => {
             r(x+4*j,-25-h,4,h,base);r(x+4*j,-24-h,2,h-2,lamp);r(x+4*j,-25-h,1,3,ivory);
           }
         }
-        for(let j=-2;j<=2;j++)circle(j*12,-25,5,3,null,j===round(sin(t)*2)?ivory:trim);
       }else{
         for(let j=0;j<3;j++){pill(-60-j,-30-j*2,22,11,ink);r(-59-j,-29-j*2,20,9,ivory)}
         for(let j=0;j<3;j++)r(-58,-32+2*j,7+j*2,1,'#a36842');
         pill(-74,-35,7,9,ink);r(-73,-32,5,3,'#824eb9');cup(57,-26,t);
-        for(let j=0;j<50;j++)r(j-22,-25+sin(j*.4)*3,2,3,'#76a67e');
-        for(const x of [-30,29]){r(x,-34,4,18,'#e19c4e');r(x+1,-34,2,17,ivory)}
+        for(const x of [-35,34]){r(x,-34,4,18,'#e19c4e');r(x+1,-34,2,17,ivory)}
       }
+      deskMap(t,scene.zones,region);
       // Projection is stowed when the pair are using a physical instrument.
       if(Math.floor(t/8)%9<3&&(scene.lead||scene.aide)){
         light(1,-35,34,lamp+'56');
@@ -1154,22 +1238,39 @@ const Atelier = (() => {
       if(p>2.6&&p<5.1)for(let j=0;j<5;j++)sparkle(x+sin(j+t*8)*18,y+cos(j+t*6)*7,ivory,2);
     }
   }
-  function autumn(t,view,region,scene){
+  // One leaf of a gust in the colours of its tree. It tumbles, casts a small shadow and lies down.
+  function petal({x,y,ground,angle,down,tints:[dark,body,bright],alpha}){
+    const high=ground-y;
+    const covered=GuildPaths.behind(g,x,ground,18,high+10);
+    g.save();
+    if(!down){g.globalAlpha=alpha*(.3-.2*Math.min(1,high/50));r(x+high*.2-2,ground+1,4,1,ink)}
+    g.globalAlpha=alpha;
+    if(down)local(x,y,1,0,()=>{r(-3,0,7,1,dark);r(-3,-1,6,1,body);r(-1,-2,3,1,bright)});
+    else local(x,y,1,.9*sin(angle)+.6,()=>{
+      const w=Math.ceil(3*Math.abs(cos(angle)));
+      r(-1,1,1,4,dark);r(-w,-2,2*w+1,4,body);r(-w+1,-3,2*w-1,5,body);
+      r(0,-4,1,5,ivory);r(1,-1,2,2,bright);
+    });
+    g.restore();
+    if(covered)g.restore();
+  }
+  // Leaves that the gate lets in. Each has its line on the floor too, so people hide them.
+  function gusts(t,region,scene,queue){
     const p=region==='lab'?['#89e5cc','#9cdd56','#63eeeb','#fbefb2']:
       region==='cave'?['#c6a4ff','#ff96c5','#ffcc65','#ff8843']:['#fe8136','#ffd452','#ec4942','#ffad38'];
-    // A gust is a short wave, not a constant shower. Each leaf tumbles independently.
-    const wave=t%15;
     const gust=t-scene?.gust;
     if(gust>=0&&gust<6)for(let i=0;i<26;i++){
       const f=(gust-.045*i)/4.8;
       if(f<0||f>1)continue;
       const x=768+sin(i*16.5)*f*(150+i%5*42)+cos(1.8*t+i)*23;
       const y=358+f*(140+i%7*24)+sin(4*t+i)*5;
-      local(x,y,1+i%3*.15,sin(i+t*3),()=>{
+      queue.push([y+8+46*(1-f),()=>local(x,y,1+i%3*.15,sin(i+t*3),()=>{
         const c=p[i%4];
         r(-3,-2,6,4,c);r(-1,-4,2,8,c);r(-4,-1,9,2,c);r(0,-4,1,8,ivory);
-      });
+      })]);
     }
+  }
+  function autumn(t,view,region,scene){
     const flare=t-scene?.fire;
     if(flare>=0&&flare<2){
       const intensity=sin(flare*1.57);
@@ -1178,20 +1279,6 @@ const Atelier = (() => {
         const v=(flare*1.4+i*.33)%1;
         r(211+sin(i*9+v*2)*16,375-v*85*intensity,2,3,i%2?gold:ivory);
       }
-    }
-    for(let i=0;i<54;i++){
-      const localWind=(wave-i%7*.52+15)%15;
-      if(localWind>8.4)continue;
-      const progress=localWind/8.4,angle=t*2.3+i*4.7;
-      const y=i<4?300+progress*200:i%2?progress*390:766+progress*379;
-      const x=(i<4?630+i*71:(i*431)%1540)+sin(angle*.62)*24+progress*(77+46*(globalThis.GuildWeather?.wind(i*23,t)||0))-42;
-      if(i>=4&&['floor','roof'].includes(HubWorld.anchors.cover?.(x,y)))continue;
-      if(!view.covers({x,y}))continue;
-      local(x,y,1,.9*sin(angle)+.6,()=>{
-        const w=Math.ceil(3*Math.abs(cos(angle)));
-        r(-1,1,1,4,'#7e463a');r(-w,-2,2*w+1,4,p[i%4]);r(-w+1,-3,2*w-1,5,p[i%4]);
-        r(0,-4,1,5,ivory);r(1,-1,2,2,p[(i+1)%4]);
-      });
     }
     if(scene?.sky&&scene.sky.weight('night',t)<.2)return;
     for(let i=0;i<24;i++){
@@ -1228,36 +1315,97 @@ const Atelier = (() => {
       }
     });
   }
-  function wildlife(t,view,scene){
-    if(view.covers({x:768,y:148})){
-      for(let i=0;i<3;i++){
-        const a=t*(.33+i*.15)+i*2+Math.PI*2*GuildLife.clamp((t-(scene?.spin??-10))/3),d=34+i*15;
-        const x=768+d*cos(a),y=147+d*(.38*sin(a)-.29*cos(a));
-        const c=[gold,'#f79574',ice][i];
-        light(x,y,13,c+'66');pill(x-4,y-4,9,9,ink);pill(x-3,y-3,7,7,c);
-        r(x-1,y-2,2,2,ivory);
+  // Three small moons of the planet in the observatory. Each one turns, has a light and a dark side and
+  // leaves something behind on its way: the first carries a ring, the second glows from inside and
+  // loses embers, the third drags a tail of ice. The far half of every orbit runs behind the planet.
+  const moonInks=[
+    [['#7a4326','#c97b2f','#ffc65c','#fff2b8'],['#3a1626','#8d2f36','#f0693f','#ffd48a'],['#235a86','#4fb0d8','#a6efff','#ffffff']],
+    [['#4b2670','#8a4cc0','#d49bff','#fbe6ff'],['#5c1740','#b7356f','#ff86b4','#ffe0ec'],['#0f5a5c','#2aa39a','#83f0d8','#f0fff8']],
+    [['#2c5670','#5f9fb4','#c3ecf2','#ffffff'],['#6b2f1c','#c9612e','#ffb35c','#fff0c4'],['#1d4c8a','#3c8fe0','#8fe0ff','#f4ffff']]
+  ];
+  function moons(t,region,turned){
+    const kind=region==='cave'?1:region==='lab'?2:0,cx=768,cy=150,rush=turned<1?Math.sin(turned*Math.PI):0;
+    const turn=turned*turned*(3-2*turned),chance=k=>{const n=sin(k*127.1+7.3)*43758.5453;return n-Math.floor(n)};
+    const way=(i,q)=>{const d=34+i*15;return [cx+d*cos(q),cy-3+d*(.38*sin(q)-.29*cos(q)),sin(q)>0]};
+    // A dot of the path or the tail. What lies behind the planet is not drawn.
+    const spot=(x,y,front,c,alpha,w=1,h=1)=>{
+      x=round(x);y=round(y);if(alpha<=.02||!front&&Math.hypot(x-cx,y-cy)<18)return;
+      g.globalAlpha=Math.min(1,alpha);r(x,y,w,h,c);
+    };
+    const one=(i,a)=>{
+      const [X,Y,front]=way(i,a),x=round(X),y=round(Y),c=moonInks[kind][i],R=front?4:3,roll=t*(1.1+i*.35)+rush*4;
+      // Its shadow glides over the planet while it passes in front.
+      if(front)for(let j=-3;j<=3;j++)for(let k=-3;k<=3;k++)if(j*j+k*k<11&&Math.hypot(x+3+k-cx,y+4+j-cy)<14.5){g.globalAlpha=.34;r(x+3+k,y+4+j,1,1,'#0c1c3c')}
+      g.globalAlpha=1;
+      if(front||Math.hypot(x-cx,y-cy)>19)light(x,y,14+3*sin(t*2+i*2)+6*rush,c[2]+(front?'70':'40'));
+      const put=(u,v,tone,flat)=>{if(!front&&Math.hypot(u-cx,v-cy)<17.5)return;r(u,v,1,1,flat||c[Math.max(0,Math.min(3,round(tone)))])};
+      const ring=near=>{
+        if(i||kind===2)return;
+        for(let q=0;q<44;q++){const e=q/44*2*Math.PI;if(sin(e)>0!==near)continue;const u=round(cos(e)*(R+4)),v=round(sin(e)*2-cos(e)*1.6),hot=Math.abs((q/44-t*.35%1+1.5)%1-.5)<.06;put(x+u,y+v,hot?3:front?2:1)}
+      };
+      ring(false);
+      if(kind===1){ // a cut stone that turns: its facets take the light one after another
+        for(let j=-R-2;j<=R+2;j++){const b=(R+1)*(1-Math.abs(j)/(R+3)),n=round(b),e=sin(roll)*b;for(let k=-n-1;k<=n+1;k++)put(x+k,y+j,0,Math.abs(k)>n?ink:c[Math.max(0,Math.min(3,round((k<e?2.4:1.1)-(j>0?.8:0)+(Math.abs(k-e)<.6?1:0)-(front?0:.7))))])}
+      }else{
+        for(let j=-R-1;j<=R+1;j++)for(let k=-R-1;k<=R+1;k++){
+          const d=Math.hypot(j,k);if(d>R+1.05)continue;if(d>R+.35){put(x+k,y+j,0,ink);continue}
+          // Longitude on the turning ball gives every moon a face of its own.
+          const flat=Math.sqrt(Math.max(.01,1-(j/(R+.6))**2)),lon=Math.asin(Math.max(-1,Math.min(1,k/(R+.6)/flat)))+roll,mark=sin(lon*2+j*1.3+i)+sin(lon*3-j*.9+i*2);
+          let tone=1.9-(k+j)*.28-(front?0:.6);
+          if(i===1&&kind===0){put(x+k,y+j,mark>.75?2.2+.8*sin(t*3+k)-(front?0:.6):Math.min(1.3,tone-.7));continue}
+          put(x+k,y+j,tone-(mark>.9?.9:0));
+        }
+        if(kind===2&&i===0){ // a probe unfolds two sails and blinks
+          for(const e of [-1,1]){for(let k=R+1;k<R+3;k++)put(x+e*k,y,1);for(let k=R+3;k<R+8;k++)for(let j=-2;j<=2;j++)put(x+e*k,y+j,0,Math.abs(j)===2||k===R+7?'#17344f':(k+j)&1?'#3f86c8':'#79c6f0')}
+          if(t%1.4<.35)put(x,y-R-2,0,'#ff7d6d');else put(x,y-R-2,0,'#7c3b45');
+        }
       }
+      ring(true);
+      // A star of light on its bright side, now and then.
+      const flash=sin(t*.9+i*2.3);if(front&&flash>.9){const n=flash>.97?3:2,u=x-2,v=y-2;for(let k=-n;k<=n;k++){put(u+k,v,3);put(u,v+k,3)}}
+    };
+    const list=[0,1,2].map(i=>{const a=t*(.33+i*.15)+i*2+Math.PI*2*turn;return {i,a,front:sin(a)>0}}).sort((p,q)=>p.front-q.front||sin(p.a)-sin(q.a));
+    g.save();
+    for(const {i,a} of list){
+      const c=moonInks[kind][i];
+      // The path is a fine row of dots, brighter where the moon has just been.
+      for(let k=0;k<48;k++){const q=k/48*2*Math.PI,[x,y,front]=way(i,q),gone=((a-q)/(2*Math.PI)%1+1)%1;spot(x,y,front,c[2],(front?.2:.1)+.4*Math.max(0,1-gone*3)+.25*rush)}
+      const long=[10,16,26][i]+round(18*rush);
+      for(let k=1;k<=long;k++){
+        const f=k/long,[x,y,front]=way(i,a-(5.5+k*1.15)/(34+i*15)),n=chance(k*7+i*31+Math.floor(t*(i===1?5:8)));
+        if(i===1){ // embers swell, sink and go out
+          if(k%2)spot(x+(n-.5)*3*f,y+f*f*7+(n-.5)*2,front,f<.3?c[3]:f<.65?c[2]:c[1],(1-f)*(.5+.5*n),f<.35?2:1,1);
+        }else if(i===2){ // ice: a bright core that thins out, with flakes to both sides
+          const wide=f<.3?2:1;spot(x,y,front,f<.25?c[3]:f<.6?c[2]:c[1],(1-f)*.95,wide,wide);
+          if(n>.72)spot(x+(n-.86)*22*f,y+(chance(k+Math.floor(t*6))-.5)*9*f,front,c[3],(1-f)*.9);
+        }else if(k%3===Math.floor(t*6)%3)spot(x,y-f*1.5,front,c[3],(1-f)*.8);
+      }
+      g.globalAlpha=1;one(i,a);
     }
+    g.restore();
+  }
+  function wildlife(t,view,scene,region){
+    if(view.covers({x:768,y:148}))moons(t,region,GuildLife.clamp((t-(scene?.spin??-10))/3));
     // A bookshop cat on the top shelf, with one flicking ear and tail.
     const [cx,cy]=HubWorld.anchors.archive.cat;
     if(view.covers({x:cx,y:cy})){
-      local(cx,cy,2,0,()=>{
-        const elapsed=t-scene?.cat;
-        if(elapsed>=0&&elapsed<2.8){
-          const k=sin(elapsed*Math.PI/2.8);
-          r(-2,-16-k*5,3,3,'#ff87a7');r(2,-16-k*5,3,3,'#ff87a7');r(-1,-14-k*5,5,2,'#ff87a7');r(1,-12-k*5,1,1,'#ff87a7');
-          g.scale(1+.18*k,1+.36*k);
+      local(cx,cy,1,0,()=>{
+        const elapsed=t-scene?.cat,k=elapsed>=0&&elapsed<2.8?sin(elapsed*Math.PI/2.8):0;
+        if(k){
+          const b=-25-round(k*8);
+          for(const [x,y,w,h] of [[-3,0,3,1],[1,0,3,1],[-4,1,9,3],[-3,4,7,1],[-2,5,5,1],[-1,6,3,1],[0,7,1,1]])r(x-9,b+y,w,h,'#ff87a7');
         }
-        const fur='#ee984c',stripe='#ad4f38',ear=sin(t*4)>.93?1:0;
-        pill(-9,-6,18,7,ink);pill(-8,-6,16,6,fur);
-        r(-1,-6,2,3,stripe);r(3,-6,2,3,stripe);
-        for(let i=0;i<7;i++){
-          const x=7+i,y=-4+sin(t*3+i*.6)*i*.6;
-          r(x,y,2,3,ink);r(x,y+1,2,1,i%4<2?fur:stripe);
-        }
-        for(const x of [-10,-4]){r(x,-10+ear,3,5,ink);r(x+1,-9+ear,1,3,fur)}
-        pill(-11,-7,11,8,ink);pill(-10,-7,9,7,fur);pill(-9,-3,7,3,ivory);
-        r(-9,-4,2,1,ink);r(-4,-4,2,1,ink);r(-6,-3,1,1,stripe);
+        // A cat that is petted stretches by whole pixels.
+        const fur='#ee984c',shine='#ffbd74',shade='#cf7638',stripe='#ad4f38',ear=sin(t*4)>.93?1:0,up=round(3*k);
+        const tail=[...Array(8)].map((_,i)=>[10+i,round(-4+sin(t*3+i*.5)*i*.75)]);
+        for(const [x,y] of tail)r(x,y-1,2,4,ink);
+        pill(-10,-8-up,22,10+up,ink);pill(-9,-7-up,20,8+up,fur);r(-7,-7-up,17,1,shine);r(-8,0,18,1,shade);
+        for(const x of [0,4,8])r(x,-7-up,2,4,stripe);
+        tail.forEach(([x,y],i)=>r(x,y,1,2,i%4<2?fur:stripe));
+        for(const x of [-15,-7]){r(x,-14+ear-up,4,5,ink);r(x+1,-13+ear-up,2,4,fur)}
+        pill(-16,-11-up,14,12+up,ink);pill(-15,-10-up,12,10+up,fur);r(-13,-10-up,8,1,shine);
+        r(-10,-10-up,2,2,stripe);r(-13,-10-up,1,2,stripe);r(-6,-10-up,1,2,stripe);
+        pill(-13,-4-up,8,4+up,ivory);r(-14,-6-up,3,1,ink);r(-8,-6-up,3,1,ink);r(-10,-4-up,2,1,stripe);
       });
     }
   }
@@ -1279,9 +1427,10 @@ const Atelier = (() => {
     });
   }
   // What other modules need to paint people in the same style.
-  const kit={g:()=>g,r,pill,limb,line,circle,light,sparkle,local,book:(x,y,t,s,c)=>book(x,y,t,s*.5,c),flip(d,draw){g.save();if(d<0){g.translate(1,0);g.scale(-1,1)}draw();g.restore()}};
+  const kit={g:()=>g,r,pill,limb,line,circle,light,sparkle,local,grid,tilt,book:(x,y,t,s,c)=>book(x,y,t,s*.5,c),flip:(d,draw)=>d<0?mirror(-1,draw,1):draw()};
   function draw(ctx,actors,t,region,view,focus,scene){
-    g=ctx;g.clearRect(0,0,view.w,view.h);
+    // A frame that failed half-way must not turn the next ones.
+    g=ctx;m=[1,0,0,1,0,0];g.clearRect(0,0,view.w,view.h);
     g.save();g.translate(view.tx,view.ty);g.scale(view.scale,view.scale);
     if(region!=='lab'){
       for(let x of [211,552]){
@@ -1293,9 +1442,9 @@ const Atelier = (() => {
       }
     }
     if(scene?.sky)GuildWeather.animate(g,view,t,scene,region);
-    wildlife(t,view,scene);
+    wildlife(t,view,scene,region);
     GuildFauna.draw(g,view,t,region,scene);
-    if(view.covers({x:1325,y:450}))archive(t,actors.find(a=>a.slot===10),actors.find(a=>a.dest?.activity==='read'&&a.slot<6));
+    if(view.covers({x:1325,y:450}))grid(1325,480,()=>archive(t,actors.find(a=>a.slot===10),actors.find(a=>a.dest?.activity==='read'&&a.slot<6)));
     const pick=scene?.pick;
     if(pick)places(t,pick);else threads(actors,focus,t);
     const visible=actors.filter(a=>view.covers(a));
@@ -1304,12 +1453,13 @@ const Atelier = (() => {
     // One order from back to front for people, robots and the furniture that is drawn live.
     const queue=visible.map(a=>[a.y,()=>{
       if(focus===a.id){
-        circle(a.x,a.y,32,9,'#ffcc7136',gold,1);
+        grid(a.x,a.y,()=>circle(a.x,a.y,32,9,'#ffcc7136',gold,1));
         light(a.x,a.y-20,54,'#ffdd7e58');
         const v=a.y-85+sin(t*5)*2;
-        poly([[a.x-6,v],[a.x+6,v],[a.x,v+6]],gold,ink,1);
+        grid(a.x,v,()=>poly([[a.x-6,v],[a.x+6,v],[a.x,v+6]],gold,ink,1));
       }
       const hidden=(!a.pinned||a.away)&&GuildPaths.behind(g,a.x,a.y);
+      if(a.flag!=null)HearthSignals.pennant(kit,a.x+(a.role==='aide'?15:a.pinned?-31:19),a.y-(a.pinned?103:82),a.flag,t);
       drawActor(a,t,pair.includes(a),scene,region);
       if(hidden)g.restore();
     }]);
@@ -1321,15 +1471,20 @@ const Atelier = (() => {
       const [x,y]=HubWorld.spots[pick.spot],busy=actors.some(a=>!a.walking&&Math.hypot(a.x-x,a.y-y)<34);
       if(!busy)queue.push([y,()=>{g.save();g.globalAlpha=.72;local(x,y,.52*2.6,0,()=>person(pick.agent,t,{}));g.restore()}]);
     }
-    if(view.covers({x:210,y:645}))queue.push([692,()=>kitchen(t,actors.find(a=>a.slot===8&&a.state==='working'))]);
+    if(view.covers({x:210,y:645}))queue.push([692,()=>grid(210,650,()=>kitchen(t,actors.find(a=>a.slot===8&&a.state==='working')))]);
     if(scene){
       if(globalThis.GuildTrophies&&view.covers({x:1066,y:380}))queue.push([404.5,()=>GuildTrophies.shelf(kit,scene,t,region,actors)]);
-      if(view.covers({x:768,y:500}))queue.push([526,()=>atlas(t,scene,region)]);
-      if(view.covers({x:662,y:440}))queue.push([470.5,()=>GuildCurios.board(kit,t,scene,region,hairs)]);
+      if(view.covers({x:768,y:500}))queue.push([526,()=>grid(766,540,()=>atlas(t,scene,region))]);
+      if(view.covers({x:662,y:440}))queue.push([470.5,()=>grid(662,440,()=>GuildCurios.board(kit,t,scene,region,hairs))]);
       if(view.covers(scene.waiter))queue.push([scene.waiter.y,()=>bot(scene.waiter.x,scene.waiter.y,t,'serve',!!scene.delivery)]);
     }
     if(scene?.folk)queue.push(...GuildFolk.layers(kit,scene,t,region,view));
     if(globalThis.GuildVillage)queue.push(...GuildVillage.layers(kit,scene,t,region,view));
+    // Loose leaves take their place among people and furniture by the line they fall to.
+    const plants=scene?.sky?.plants;
+    if(plants)for(const leaf of GuildGrove.petals(t,plants,GuildWeather.wind,HubWorld.anchors))
+      if(view.covers(leaf))queue.push([leaf.ground,()=>petal(leaf)]);
+    gusts(t,region,scene,queue);
     for(const [,show] of queue.sort((a,b)=>a[0]-b[0]))show();
     if(scene){
       courier(scene,t,actors);
@@ -1339,7 +1494,7 @@ const Atelier = (() => {
         const p=GuildLife.clamp((t-tea.at)/.9);
         cup(GuildLife.lerp(tea.from,tea.x,p),GuildLife.lerp(550,tea.y,p)-35*sin(Math.PI*p),t);
       }
-      incident(scene,t);
+      if(scene.crash)grid(scene.crash.x,scene.crash.y,()=>incident(scene,t));
     }
     autumn(t,view,region,scene);
     if(pair.length&&t%5<1.7){

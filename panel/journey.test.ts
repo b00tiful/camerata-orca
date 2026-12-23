@@ -151,8 +151,11 @@ test('Courier follows a parabolic arc and draws its envelope along the path',()=
   assert.deepEqual(journey.courier(c0.g,view,[100,200],[300,400],0),[100,200])
   const cMid=mockCanvas()
   assert.deepEqual(journey.courier(cMid.g,view,[100,200],[300,400],0.5),[200,240])
-  assert.deepEqual(cMid.calls.find(op=>op[0]==='quadraticCurveTo'),['quadraticCurveTo',200,180,300,400])
-  assert.deepEqual(cMid.calls.filter(op=>op[0]==='setLineDash'),[['setLineDash',[4,8]],['setLineDash',[]]])
+  // Whole pixels only: dots along the arc from start to end, no smooth curve and no stroke.
+  assert.equal(cMid.calls.some(op=>['quadraticCurveTo','lineTo','stroke','arc'].includes(op[0])),false)
+  const dots=cMid.calls.filter(op=>op[0]==='fillRect'&&op[3]===3&&op[4]===2)
+  assert.deepEqual(dots[0].slice(1,3),[100,200]);assert.deepEqual(dots.at(-1).slice(1,3),[300,400])
+  assert.ok(dots.length>20&&dots.every(op=>Number.isInteger(op[1])&&Number.isInteger(op[2])))
   const c1=mockCanvas()
   assert.deepEqual(journey.courier(c1.g,view,[100,200],[300,400],1),[300,400])
 })

@@ -1,6 +1,6 @@
 // Atmosphere is local to the view. Only a lighting transition needs a second map.
 globalThis.GuildWeather=(()=>{
-  const {sin,cos,PI,abs,min,max,round,floor}=Math, tau=2*PI;
+  const {sin,cos,PI,abs,min,max,round,floor,sqrt}=Math, tau=2*PI;
   const clip=x=>max(0,min(1,x));
   const ease=x=>x*x*(3-2*x);
   const names={dusk:'Золотой час',rain:'Дождь у камина',night:'Ночь фонарей',dawn:'Рассвет',day:'Ясный день'};
@@ -260,6 +260,39 @@ globalThis.GuildWeather=(()=>{
       }
       g.globalAlpha=1;
     }
+    // How much of the land shows: the view opens to it, and it unfolds once it is painted.
+    reveal(v,t){return [ease(clip((t-(this.unfold??t))/1.1)),max(clip((v.reach||0)*5),clip((v.w/v.scale-HubWorld.width)/24))]}
+    // Where a piece of the tower city hangs just now, in whole pixels of the map.
+    float([,,,,,,rise,swing,from,aside,turn],t){return [round(aside*cos(t*2*PI/turn+from)),round(rise*sin(t*2*PI/swing+from))]}
+    // The pieces of the city that hang in the air. Beside the map they belong to the painted land,
+    // which is drawn anew only now and then; the city behind the map itself moves in every frame.
+    hover(g,v,t,near){
+      const l=this.land.aloft,o=HubWorld.strip('aloft')?.own;if(!l||!o||!this.land.near)return;
+      const [X,Y]=HubWorld.extent('near'),p=this.phase(l,t),[open,far]=near?this.reveal(v,t):[1,1],show=open*far;if(show<=0)return;
+      for(const [x,y] of this.tiles('near',v)){
+        if(abs(x-X)<HubWorld.width!==near)continue;
+        g.save();g.translate(x-X,y-Y);g.imageSmoothingEnabled=v.scale<1;
+        const each=(sheet,alpha)=>{g.globalAlpha=alpha;for(const q of o.aloft){const [a,b,w,h,i,j]=q,[dx,dy]=this.float(q,t);g.drawImage(sheet,a,b,w,h,i+dx,j+dy,w,h)}};
+        if(l.old)each(l.old,show);each(l.now,l.old||l.fresh?show*p:show);
+        if(near){
+          // The thread of water keeps to its island and thins out to mist on the way down.
+          const [a,b,end]=o.thread,[dx,dy]=this.float(o.aloft[0],t),flow=floor(t*18),dim=1-.3*this.weight('night',t);
+          for(let j=b+dy;j<end;j++){
+            const k=j-b-dy,q=((k-flow)%7+7)%7;if(k>=28&&(k-flow)&1)continue;
+            g.globalAlpha=show*dim*(k<28?.92:.8-(k-28)*.02);box(g,a+dx,j,k<15?2:1,1,q===0?'#f2ffff':'#a9dbe8');
+            if(k>24&&q===3)box(g,a+dx+(k&1?2:-1),j,1,1,'#a9dbe8');
+          }
+          // Sparks rise with the light that holds the crown.
+          const [c,low,high]=o.gap;
+          for(let i=0;i<9;i++){
+            const f=(t*(.09+i%3*.025)+i*.37)%1,r=4+i*7%15+7*f;
+            g.globalAlpha=show*sin(f*PI)*.9;box(g,c+sin(i*2.4+t*.5+f*3)*r,low-(low-high)*f,1,1,i%3?'#ffd978':'#fff6cf');
+          }
+        }
+        g.restore();
+      }
+      g.globalAlpha=1;
+    }
     // A place in the sky, given in pixels of the world, on the screen and back.
     spot(v,x,y){const [dx,dy]=this.drift('sky',v);return [v.tx+(x+dx)*v.scale,v.ty+(y+dy)*v.scale]}
     at(v,x,y){const [dx,dy]=this.drift('sky',v);return [(x-v.tx)/v.scale-dx,(y-v.ty)/v.scale-dy]}
@@ -267,8 +300,8 @@ globalThis.GuildWeather=(()=>{
     // Whatever the window shows past the map: the sky and the peaks above, woods to both sides,
     // the lake below. The sky band of the map itself gives way to the deep sky as the view opens.
     around(g,map,v,t){
-      const {width:W,height:H,beyond:{north,south},dome}=HubWorld,s=v.scale,open=ease(clip((t-(this.unfold??t))/1.1));
-      const far=max(clip((v.reach||0)*5),clip((v.w/s-W)/24)),show=open*far,dpr=this.dpr=g.canvas?.width?g.canvas.width/v.w:1,left=v.tx,right=v.tx+W*s;
+      const {width:W,height:H,beyond:{north,south},dome}=HubWorld,s=v.scale,[open,far]=this.reveal(v,t);
+      const show=open*far,dpr=this.dpr=g.canvas?.width?g.canvas.width/v.w:1,left=v.tx,right=v.tx+W*s;
       g.save();
       if(open<1||!this.ready||Object.values(this.land).some(l=>l.fresh&&this.phase(l,t)<1)){
         // The haze leaves exactly as fast as the land comes, also where both are still faint.
@@ -285,6 +318,7 @@ globalThis.GuildWeather=(()=>{
           this.figures(d,{x:-ox/s,y:-oy/s,w:v.w/s,h:max(0,oy/s)},t,this.starlight(t));d.restore();
         }
         this.orbs(d,v,t);for(const n of ['far','near','roof'])this.lay(d,n,v,t);
+        d.save();d.translate(v.tx,v.ty);d.scale(s,s);this.hover(d,v,t,false);d.restore();
         // Cut out what the map covers, all but its open sky.
         d.globalCompositeOperation='destination-out';
         this.mask||=pour(this.solid(),W,dome);
@@ -366,7 +400,14 @@ globalThis.GuildWeather=(()=>{
   }
   function box(g,x,y,w,h,c){g.fillStyle=c;g.fillRect(round(x),round(y),w,h)}
   function line(g,x,y,a,b,c,w=1){
-    g.beginPath();g.moveTo(x,y);g.lineTo(a,b);g.strokeStyle=c;g.lineWidth=w;g.stroke();
+    // Steps of whole pixels, one box for every straight run.
+    x=round(x);y=round(y);a=round(a);b=round(b);w=max(1,round(w));
+    const n=max(1,abs(a-x),abs(b-y)),tall=abs(b-y)>abs(a-x),at=i=>[round(x+(a-x)*i/n),round(y+(b-y)*i/n)];
+    for(let i=0,k;i<=n;i=k){
+      const [u,v]=at(i);let e=[u,v];
+      for(k=i+1;k<=n;k++){const q=at(k);if(tall?q[0]!==u:q[1]!==v)break;e=q}
+      box(g,min(u,e[0]),min(v,e[1]),abs(e[0]-u)+(tall?w:1),abs(e[1]-v)+(tall?1:w),c);
+    }
   }
   const outline='#291932',brass='#e69448',cream='#fff1bb',spark='#ffd77e';
   function lantern(g,x,y,region,floating=false){
@@ -449,9 +490,13 @@ globalThis.GuildWeather=(()=>{
       const phase=(t+2)%16,x=1174,y=1050;
       if(phase<1.1){
         const u=phase/1.1;
-        g.save();g.translate(x+61*u,y-130*u*(1-u));g.rotate(Math.atan(2.1*(u*2-1)));
-        box(g,-5,-3,12,6,'#f6a543');box(g,-7,-2,9,3,'#ffe8a5');box(g,4,-2,2,2,outline);
-        box(g,-10,-3,4,6,'#ec6f48');g.restore();
+        // Turned pixel by pixel: every point looks up its place on the fish at rest.
+        const q=Math.atan(2.1*(u*2-1)),c=cos(q),s=sin(q),X=round(x+61*u),Y=round(y-130*u*(1-u));
+        for(let j=-11;j<12;j++)for(let i=-11;i<12;i++){
+          const a=floor(i*c+j*s+.5),b=floor(j*c-i*s+.5),on=(x,y,w,h)=>a>=x&&a<x+w&&b>=y&&b<y+h;
+          const k=on(-10,-3,4,6)?'#ec6f48':on(4,-2,2,2)?outline:on(-7,-2,9,3)?'#ffe8a5':on(-5,-3,12,6)?'#f6a543':null;
+          if(k)box(g,X+i,Y+j,1,1,k);
+        }
       }
       if(phase<1.35)ring(g,x,y,phase/1.35,20);
       if(phase>1.1&&phase<2.4)ring(g,x+61,y,(phase-1.1)/1.3,23);
@@ -468,9 +513,10 @@ globalThis.GuildWeather=(()=>{
       const p=(t*(147+i%7*12)+i*377)%(h+12),b=y+p-9;
       const a=x+((w*2+i*129.39+p*drift)%w);
       if(mask&&mask(a,b))continue;
-      g.moveTo(a,b);g.lineTo(a+drift*8,b+7+i%5);
+      const n=4+(i%5>>1),u=round(a),v=round(b);
+      g.rect(u,v,1,n);g.rect(u+round(drift*8),v+n,1,n-1);
     }
-    g.lineWidth=.85;g.strokeStyle='#a4dfff';g.stroke();g.globalAlpha=1;
+    g.fillStyle='#a4dfff';g.fill();g.globalAlpha=1;
   }
   function gate(g,t,v,a,rain,night,region){
     const [x,y,r]=a.gate||[768,372,54];
@@ -540,6 +586,75 @@ globalThis.GuildWeather=(()=>{
     g.globalAlpha=show;g.drawImage(c,X-34,Y-48);g.globalAlpha=1;
     feather(g,X+15,Y-9,18,16,'#ffb44f',show*lamp*(.25+.35*night));
     for(let j=1;j<5;j++){g.globalAlpha=show*.5*(1-j/5);box(g,X-16-j*9,Y+3+j,7,1,'#dbffff')}g.globalAlpha=1;
+  }
+  // The automatic lighthouse. Two warm beams of a clockwork lamp, three coloured ones from the
+  // crystal, or a narrow searchlight that leaves a fading trail. It wakes with the dark or the
+  // rain. While somebody waits for an answer it turns faster and one of its beams is amber.
+  function lighthouse(g,sky,x,y,v,t,waiting,show,night,rain,step=1){
+    const L=sky.lighthouse||={turn:0,wait:0,at:t},dt=max(0,min(.3,t-L.at)),w=L.wait+=((waiting?1:0)-L.wait)*min(1,dt*1.2);
+    L.at=t;L.turn=(L.turn+dt*([.42,.3,.52][v]+.4*w))%(2*PI);
+    const q=L.turn,lz=y-(v===2?64:67),far=430,k=show*(.3+.34*night+.1*rain+.08*w);
+    const tone=(c,m)=>w>.45?m:c,beams=v===1?[['#a9fff0','#7fe9ff'],['#f0c2ff','#c98bff'],['#ffd0ea','#ff9ccd']]:v===2?[['#e8ffff','#7fefff']]:[['#fff5cc','#ffe19a'],['#fff5cc','#ffe19a']];
+    // A wedge on the plane of the water, seen from above like the rest of the world. Its edges
+    // are steps of map pixels: one path of rows, filled once with light that fades outwards.
+    // Far away a row is as high as a point of the screen.
+    const X=round(x),Z=round(lz);
+    const wedge=(a,spread,n,c,d,power)=>{
+      const sink=62*(n/far)/.34,p=[[sin(a)*2,-cos(a)*2]];
+      for(let i=0;i<=4;i++){const u=a-spread+i*spread/2;p.push([cos(u)*n,(sin(u)*n+sink)*.34])}
+      p.push([-sin(a)*2,cos(a)*2]);const ys=p.map(q=>q[1]),top=floor(min(...ys)),low=max(top+1,round(max(...ys)));
+      g.save();g.translate(X,Z);g.beginPath();
+      for(let v=top;v<low;v+=step){
+        let l=1e9,r=-1e9;
+        for(let i=0;i<p.length;i++){
+          const [A,B]=p[i],[C,D]=p[(i+1)%p.length],m=v+step/2;
+          if(B<=m!==D<=m){const e=A+(C-A)*(m-B)/(D-B);l=min(l,e);r=max(r,e)}
+        }
+        if(r>l)g.rect(round(l),v,max(1,round(r)-round(l)),step);
+      }
+      g.scale(1,.34);const light=g.createRadialGradient(0,0,3,0,sink,n);
+      if(light?.addColorStop){
+        light.addColorStop(0,c);light.addColorStop(.25,d+'b4');light.addColorStop(.62,d+'5a');light.addColorStop(.97,d+'00');
+        g.globalAlpha=min(1,power);g.fillStyle=light;g.fill();
+      }
+      g.restore();
+    };
+    const facing=beams.map((_,i)=>max(0,sin(q+i*2*PI/beams.length))),flare=max(...facing)**8;
+    beams.forEach(([c,d],i)=>{
+      const a=q+i*2*PI/beams.length,u=i||v===2?c:tone(c,'#ffd590'),z=i?d:tone(d,'#ff9f3a');
+      if(v===2)for(let j=1;j<7;j++)wedge(a-j*.12,.06,far*.92,z,z,k*.75*(1-j/7));
+      wedge(a,v===2?.075:v===1?.12:.17,far,u,v===2?d:z,k*(v===2?1.25:1));
+      wedge(a,v===2?.016:.05,far*.8,u,u,k*.8);
+      // Where the beam meets the water it leaves a pool of glitter.
+      const px=x+cos(a)*far*.66,py=lz+sin(a)*far*.66*.34+41;feather(g,px,py,58,15,z,k*.55);
+      for(let j=0;j<9;j++){const s=sin(t*5+j*2.1+i);if(s<.1)continue;g.globalAlpha=min(1,k*s*1.3);box(g,round(px+(j*37%96)-48),round(py+(j*17%22)-11),3+j%4,1,u)}
+    });
+    // The lamp itself, and the works that turn it.
+    g.globalAlpha=show;
+    const hot=['#ffe39a','#a9fff0','#a6f6ff'][v];
+    if(v===1){
+      const float=round(sin(t*1.3)*2.4);
+      for(let j=-13;j<=13;j++){const b=9*(1-abs(j)/14),e=round(cos(q*1.5)*b*.7);box(g,X-round(b)-1,Z+j+float,2*round(b)+3,1,outline);if(b>=1){box(g,X-round(b),Z+j+float,2*round(b)+1,1,j<0?'#8ff5ea':'#5fc7de');box(g,X+min(0,e),Z+j+float,abs(e)+1,1,j<0?'#f3fffb':'#b7f6f0')}}
+      for(let j=0;j<4;j++){const a=t*.9+j*PI/2,u=X+round(cos(a)*17),z=Z+round(sin(a)*5)+float;if(sin(a)<0&&abs(u-X)<9)continue;box(g,u-1,z-3,3,6,outline);box(g,u,z-2,1,4,j%2?'#e6a8ff':'#a9fff0')}
+    }else if(v===2){
+      const e=cos(q),b=round(3+7*abs(sin(q)));
+      box(g,X-9,Z-7,19,14,outline);box(g,X-8,Z-6,17,12,'#dbe9ee');box(g,X-8,Z+2,17,4,'#8fa9bb');box(g,X-8,Z-6,17,2,'#ffffff');
+      const u=X+round(e*7);if(sin(q)>-.35){box(g,u-(b>>1)-1,Z-5,b+2,10,outline);box(g,u-(b>>1),Z-4,b,8,hot);box(g,u-(b>>2),Z-3,max(1,b>>1),5,'#ffffff')}
+      box(g,X,Z-17,1,10,'#6d87a3');box(g,X-1,Z-19,3,3,t%1.2<.5?'#ff7d6d':'#7c3b45');
+      for(let j=0;j<6;j++){const on=(floor(t*6)-j)%6===0;box(g,X-1,y-8-j*7,3,2,on?'#f2ffff':'#3f8fa8')}
+    }else{
+      box(g,X-9,Z-9,19,18,outline);box(g,X-8,Z-9,17,17,'#7a4b2c');box(g,X-7,Z-8,15,15,hot);
+      const u=X+round(cos(q)*5),b=max(1,round(5*abs(sin(q))));box(g,u-b,Z-7,2*b+1,13,'#fff8dc');for(const a of [-8,-3,3,8])box(g,X+a,Z-9,1,18,outline);
+      const gear=(gx,gy,r,a,c,d)=>{for(let j=0;j<8;j++)box(g,round(gx+cos(a+j*PI/4)*r)-1,round(gy+sin(a+j*PI/4)*r)-1,3,3,outline);for(let j=-r;j<=r;j++){const n=round(sqrt(r*r-j*j));box(g,gx-n,gy+j,2*n+1,1,abs(j)===r?outline:c)}
+        for(let j=0;j<8;j++)box(g,round(gx+cos(a+j*PI/4)*r),round(gy+sin(a+j*PI/4)*r),1,1,d);for(let j=0;j<4;j++)box(g,round(gx+cos(a+j*PI/2)*r*.55),round(gy+sin(a+j*PI/2)*r*.55),1,1,outline);box(g,gx-1,gy-1,3,3,'#5b3227');box(g,gx,gy,1,1,'#fff3b8')};
+      gear(X-4,round(y-27),7,q*2,'#d99a3a','#ffe08a');gear(X+6,round(y-37),5,-q*2.8+.3,'#b56a3d','#f7b67a');
+      const drop=round((q/(2*PI))*18);box(g,X+9,round(y-34),1,6+drop,'#6d718c');box(g,X+7,round(y-28)+drop,5,6,outline);box(g,X+8,round(y-27)+drop,3,4,'#c9853a');
+      for(let j=0;j<3;j++){const a=t*(1.2+2*abs(wind(x,t)))+j*2.09;box(g,X+round(cos(a)*6)-1,Z-28,3,2,sin(a)>0?'#ffd9a0':'#a84f3a')}
+    }
+    feather(g,x,lz,(30+34*flare)*(1+.1*w*sin(t*6)),(28+26*flare)*(1+.1*w*sin(t*6)),hot,show*(.34+.24*night+.12*rain+.3*flare));
+    if(flare>.3)for(const [n,a] of [[17,.35],[9,.8]]){g.globalAlpha=show*flare*a*(.4+.6*night);box(g,X-n,Z,2*n+1,1,'#fffdf0');box(g,X,Z-round(n*.7),1,2*round(n*.7)+1,'#fffdf0')}
+    for(let j=0;j<6;j++){g.globalAlpha=show*(.14+.22*night+.12*w)*(1-j/7);box(g,X-7+j+round(sin(t*1.6+j)*2),round(y)+52+j*5,13-j*2,1,hot)}
+    g.globalAlpha=1;
   }
   // Life beyond the map: only a few slow things, drawn when the view is wide enough to see them.
   function beyond(g,v,t,sky,region,scene){
@@ -617,14 +732,9 @@ globalThis.GuildWeather=(()=>{
           sail(g,sky,x,H+fairway(x)+sin(t*1.1+i*2)*1.4,lab?['#d9f3ee','#7fe6e6']:cave?['#e6cdf6','#e59bff']:['#f3d9a8','#e8674f'],show*min(1,p*30,(1-p)*30),night,o.sites.isle||[]);
         }
         live(o,left);
-        // The signal fire on its cairn. It burns higher and warmer while somebody waits for an answer.
-        for(const [x,y] of o.sites.beacon||[]){
-          sky.wait=(sky.wait||0)+(min(1,(scene?.waiting||0)/3+(scene?.waiting?.55:0))-(sky.wait||0))*.03;
-          const w=sky.wait,k=.5+.5*sin(t*1.9),hot=cave?'#9ef3e8':lab?'#8df2ff':'#ffb35c';
-          feather(g,x,y-31,(30+26*w)*(1+.05*k),(28+24*w)*(1+.05*k),w>.3?'#ffb35c':hot,show*(.3+.22*night+.12*rain+.2*w+.06*k));
-          if(!cave&&!lab)for(let j=0;j<6;j++){const p=(t*.95+j*.17)%1;g.globalAlpha=show*(1-p);box(g,x-4+(j*5)%9+sin(t*3+j)*1.5,y-30-p*(11+9*w),2,2,p<.35?'#fff3a0':p<.7?'#ffb534':'#f77522')}
-          for(let j=0;j<5;j++){g.globalAlpha=show*(.16+.2*night+.16*w)*(1-j/6);box(g,x-7+j+sin(t*1.6+j)*2,H+318+j*5,13-j*2,1,hot)}
-          g.globalAlpha=1;
+        for(const [x,y,n] of o.sites.beacon||[]){
+          const u=left+x*v.scale,far=440*v.scale;
+          if(u>-far&&u<v.w+far)lighthouse(g,sky,x,y,n,t,scene?.waiting||0,show,night,rain,max(1,round(1.3/v.scale)));
         }
       });
     }
@@ -642,7 +752,7 @@ globalThis.GuildWeather=(()=>{
     const cover=a.cover||((x,y)=>y<295||y>790?'ground':'floor');
     const [x0,y0]=v.toWorld(0,0),[x1,y1]=v.toWorld(v.w,v.h);
     const x=max(0,x0),y=max(0,y0),w=min(1536,x1)-x,h=min(1152,y1)-y;
-    if((v.reach>.05||beyondMap(v))&&sky.unfold!==undefined)beyond(g,v,t,sky,region,scene);
+    if((v.reach>.05||beyondMap(v))&&sky.unfold!==undefined){sky.hover(g,v,t,true);beyond(g,v,t,sky,region,scene)}
     g.save();g.beginPath();g.rect(0,0,1536,1152);g.clip();
     ripple(g,t,v,a,rain,night);falls(g,v,t,a);
     const seen=(u,b,r,d)=>u<x+w&&u+r>x&&b<y+h&&b+d>y,day=sky.weight('day',t),dawn=sky.weight('dawn',t);

@@ -42,8 +42,10 @@ globalThis.GuildGrove=(()=>{
       const w=wind(c.foot[0],t),amp=3.2*c.power,[lx,ly]=c.leaf;
       g.drawImage(sheet,...c.back,c.w,c.h,c.x,c.y,c.w,c.h);
       // Rows that lean by the same whole number of screen pixels travel together.
+      // The lashes of a willow hang from a top that stays, and a slow wave runs down to their ends.
       const lean=j=>{
         const q=1-(j+2)/c.h;
+        if(c.weeps)return round(((1-q)**1.4*(amp*1.2*(w-.1)+(.9+1.5*w)*sin(t*1.25-j*.055+c.id*1.7)))*D);
         return round((amp*q*(w-.1)+.5*c.power*q*(.3+w)*sin(t*1.6+j*.15+c.id))*D);
       };
       for(let j=0;j<c.h;){
@@ -119,19 +121,23 @@ globalThis.GuildGrove=(()=>{
       }
     }
   }
+  // How far the wind has carried something light that let go at x a while ago.
+  function carried(wind,x,born,a){let sum=0;for(let i=0;i<10;i++)sum+=wind(x,born+a*(i+.5)/10);return sum*a/10}
   // Leaves let go of a real twig in a gust, follow the same wind that bends the crown, are
   // held up now and then, and lie still for a moment. Most of the time a tree lets none go.
+  // Something painted stands nearer to the viewer than the line where the leaf will lie.
+  const hidden=({depth:d},x,y,ground)=>!!d&&d.foot[(y>>1)*d.w+(x>>1)]>ground+2;
   function leaves(g,v,t,plan,wind,box,seen,anchors,ring){
     let count=0;
     for(const c of plan.crowns){
-      if(c.power<.5||!c.twigs.length||!seen(c.x-150,c.y-20,c.w+190,c.h+130))continue;
+      if(c.power<.5||c.needles||!c.twigs.length||!seen(c.x-150,c.y-20,c.w+190,c.h+130))continue;
       for(let s=0;s<2;s++){
         const key=c.id*3+s,period=15+hash(key,1)*13,late=t+hash(key,2)*period,turn=floor(late/period),age=late-turn*period,born=t-age;
         const q=k=>hash(key*17+k,turn);
         if(wind(c.foot[0],born)<.34+q(1)*.22)continue;
         const [tx,ty]=c.twigs[floor(q(2)*c.twigs.length)],y0=c.y+ty,x0=c.x+tx;
         const ground=c.foot[1]+2+q(3)*30,fall=(ground-y0)/(8+q(4)*6);
-        const drift=a=>{let sum=0;for(let i=0;i<10;i++)sum+=wind(x0,born+a*(i+.5)/10);return (sum*a/10)*(17+q(5)*10)};
+        const drift=a=>carried(wind,x0,born,a)*(17+q(5)*10);
         const landing=x0+drift(fall),place=anchors.cover?.(landing,ground)||'ground';
         if(place==='floor'||place==='roof'||fall<1)continue;
         const wet=place==='water'&&!anchors.deckAt?.(landing,ground),rest=wet?5:3.4;
@@ -141,7 +147,7 @@ globalThis.GuildGrove=(()=>{
         const held=q(7)<.45?13*sin(PI*clip((air-.25)/.45))**2:0;
         let x=x0+drift(min(age,fall))+swing*5.5*sin(air*PI),y=y0+(ground-y0)*eased-held-abs(cos(age*2.1+phase))*1.6*(1-air);
         if(age>fall&&wet){x+=(age-fall)*4;y+=sin(t*2+key)*.7;if(age-fall<1.2)ring(g,landing,ground,(age-fall)/1.2,7)}
-        if(!seen(x-4,y-4,8,8+ground-y))continue;
+        if(!seen(x-4,y-4,8,8+ground-y)||hidden(anchors,x,y,ground))continue;
         if(++count>14)return;
         const gone=clip((fall+rest-age)/1.1),shape=shapes[age>fall?4:floor((swing*.5+.5)*3.99)];
         if(age<fall){g.globalAlpha=.1+.2*air;box(g,x-1+(ground-y)*.2,ground+1,2+round(air*2),1,night)}
@@ -168,6 +174,25 @@ globalThis.GuildGrove=(()=>{
     });
     g.globalAlpha=1;
   }
+  // The large leaves of a gust, every fifteen seconds. Each lets go of a twig on a tall tree,
+  // falls no further than that tree is high and lies there for a moment. The painter gets the
+  // line on the ground as well, so whatever stands in front of the tree also hides its leaves.
+  function petals(t,plan,wind,anchors){
+    const tall=plan.crowns.filter(c=>c.power>=.5&&!c.needles&&c.twigs.length&&c.foot[1]>90),list=[];
+    for(let i=0;i<min(48,tall.length*1.4);i++){
+      const late=t-i%7*.52-hash(i,31)*2.5,turn=floor(late/15),age=late-turn*15,born=t-age;
+      const q=k=>hash(i*19+k,turn),c=tall[floor(q(1)*tall.length)],[tx,ty]=c.twigs[floor(q(2)*c.twigs.length)];
+      const x0=c.x+tx,y0=c.y+ty,ground=c.foot[1]+3+q(3)*24,fall=(ground-y0)/(10+q(4)*5),rest=2.6;
+      if(fall<1||age>fall+rest)continue;
+      const drift=a=>carried(wind,x0,born,a)*(15+q(5)*9),landing=x0+drift(fall);
+      if(['floor','roof'].includes(anchors.cover?.(landing,ground)))continue;
+      const down=age>=fall,air=min(1,age/fall),turned=(born+min(age,fall))*2.3+i*4.7;
+      const sway=(sin(turned*.62)-sin((born*2.3+i*4.7)*.62))*9*min(1,(1-air)*3);
+      list.push({x:x0+drift(min(age,fall))+sway,y:y0+(ground-y0)*(air-.08*sin(air*tau*1.5+i)*sin(air*PI)),
+        ground,angle:turned,down,tints:c.tints,alpha:min(1,age*4)*clip(fall+rest-age)});
+    }
+    return list;
+  }
   // A single spark leaves an old book or a dim crystal, rises and is gone. Never over a head.
   function essence(g,t,anchors,box,seen,dark){
     const from=[...(anchors.archive?.shelves||[]).map(([x,y])=>[x,y,0]),...(anchors.lamps||[]).filter(l=>l[4]==='crystal').slice(0,14).map(([x,y])=>[x,y-4,1])];
@@ -181,5 +206,5 @@ globalThis.GuildGrove=(()=>{
     });
     g.globalAlpha=1;
   }
-  return {plant,blend,drop,canopy,dapple,beams,grass,leaves,fireflies,essence};
+  return {plant,blend,drop,canopy,dapple,beams,grass,leaves,petals,fireflies,essence};
 })();

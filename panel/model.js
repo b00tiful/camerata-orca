@@ -90,6 +90,8 @@ globalThis.Hall = (() => {
       add('chef',6,'Бри','202071','Собрать релизный пакет','','Codex','GPT-6.2 Sol','high');
       add('keeper',7,'Селена','313180','Обновить указатель документации','','Claude','Sonnet 5.6','high');
     }
+    const branches=['feature/search','fix/import','docs/guide'];
+    for(const a of room.agents)a.branch??=a.role?'main':branches[hash(a.id)%3];
     for(const a of room.agents)if(a.id!=='captain')a.parentId=a.role==='aide'||hash(a.id)%2?'captain':'navigator';
     return room;
   }

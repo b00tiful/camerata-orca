@@ -330,7 +330,25 @@ globalThis.GuildText=(()=>{
   "Ори": "Ori",
   "Рой": "Roy",
   "Астрид": "Astrid",
-  "Элио": "Elio"
+  "Элио": "Elio",
+  "Узкий режим": "Narrow mode",
+  "Обычный вид": "Normal view",
+  "Карта пяти зон": "Map of the five zones",
+  "Кто ждёт ответа": "Who is waiting for you",
+  "стр.": "p.",
+  "Летопись": "Chronicle",
+  "Летопись смены": "Shift chronicle",
+  "Что команда сделала за день": "What the team did today",
+  "Итоги": "Summary",
+  "Повтор дня": "Replay the day",
+  "Повтор дня на карте": "Replay the day on the map",
+  "Время": "Time",
+  "Пауза": "Pause",
+  "Ждали тебя": "Waited for you",
+  "Дольше всех работал": "Longest working",
+  "Уже ушёл": "Left",
+  "Летопись начинается с этой минуты": "The chronicle starts now",
+  "Полоса каждого героя: зелёная — работал, жёлтая — ждал тебя, синяя — отдыхал.": "Each hero’s bar: green for working, yellow for waiting for your answer, blue for resting."
 };
   const fr={
     "Цепочка задач":"Parcours des tâches",
@@ -773,7 +791,25 @@ globalThis.GuildText=(()=>{
   "Иглобрюх": "Poisson-globe",
   "Китёнок": "Baleineau",
   "Саламандра": "Salamandre",
-  "Карп": "Carpe"
+  "Карп": "Carpe",
+  "Узкий режим": "Mode compact",
+  "Обычный вид": "Vue normale",
+  "Карта пяти зон": "Carte des cinq zones",
+  "Кто ждёт ответа": "Qui attend ta réponse",
+  "стр.": "p.",
+  "Летопись": "Chronique",
+  "Летопись смены": "Chronique du jour",
+  "Что команда сделала за день": "Ce que l’équipe a fait aujourd’hui",
+  "Итоги": "Bilan",
+  "Повтор дня": "Revoir la journée",
+  "Повтор дня на карте": "La journée rejouée sur la carte",
+  "Время": "Heure",
+  "Пауза": "Pause",
+  "Ждали тебя": "En attente",
+  "Дольше всех работал": "Le plus actif",
+  "Уже ушёл": "Déjà parti",
+  "Летопись начинается с этой минуты": "La chronique commence maintenant",
+  "Полоса каждого героя: зелёная — работал, жёлтая — ждал тебя, синяя — отдыхал.": "Barre de chaque héros : vert au travail, jaune en attente de ta réponse, bleu au repos."
 };
   let lang='en';
   function t(value){

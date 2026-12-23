@@ -45,7 +45,18 @@ globalThis.HearthJourney=(()=>{
     for(const p of points)if(!p.link&&p.item.parent!==p.item.hero)p.link=heads.get(p.item.parent);
     return points;
   }
-  function stars(g,points,t,power=1,sky=false){
+  // One star with everything it grew from and everything that grew from it.
+  function chain(points,point){
+    const lit=new Set();
+    for(let p=point;p&&!lit.has(p);p=p.link)lit.add(p);
+    const roots=new Set([point]);
+    for(let grown=true;grown;){
+      grown=false;
+      for(const p of points)if(!roots.has(p)&&roots.has(p.link)){roots.add(p);lit.add(p);grown=true}
+    }
+    return points.filter(p=>lit.has(p));
+  }
+  function stars(g,points,t,power=1,sky=false,lit=null){
     if(sky){
       const project=p=>({x:p.x*1.8,y:p.y*.68});
       points=points.map(p=>({...project(p),item:p.item,link:p.link&&project(p.link)}));
@@ -53,7 +64,14 @@ globalThis.HearthJourney=(()=>{
     g.save();g.lineWidth=1;g.strokeStyle='#adcafa77';g.beginPath();
     for(const p of points)if(p.link){g.moveTo(p.x,p.y);g.lineTo(p.link.x,p.link.y)}
     g.stroke();
-    for(const {x,y,item} of points){
+    if(lit){
+      g.lineWidth=2;g.strokeStyle='#ffe6a2';g.beginPath();
+      for(const p of points)if(lit.has(p)&&lit.has(p.link)){g.moveTo(p.x,p.y);g.lineTo(p.link.x,p.link.y)}
+      g.stroke();
+    }
+    const strength=power;
+    for(const star of points){
+      const {x,y,item}=star;power=!lit||lit.has(star)?strength:strength*.32;
       const size=(sky?4:3)+item.grade*1.5;
       g.fillStyle=['#ffd6a5','#bdeaff','#ffe778'][item.grade];
       g.globalAlpha=power*(.16+.07*Math.sin(x+t*1.6));
@@ -74,15 +92,19 @@ globalThis.HearthJourney=(()=>{
   function courier(g,v,start,end,p){
     const x=start[0]+(end[0]-start[0])*p,y=start[1]+(end[1]-start[1])*p-60*p*(1-p)*4;
     g.save();g.translate(v.tx,v.ty);g.scale(v.scale,v.scale);
-    g.lineWidth=2;g.strokeStyle='#ffe398bd';g.setLineDash([4,8]);g.beginPath();
-    g.moveTo(...start);g.quadraticCurveTo((start[0]+end[0])/2,(start[1]+end[1])/2-120,...end);g.stroke();
-    g.translate(x,y);g.fillStyle='#29172a';g.fillRect(-12,-9,24,18);
-    g.fillStyle='#fff0c9';g.fillRect(-10,-7,20,14);g.setLineDash([]);g.strokeStyle='#9a552f';
-    g.beginPath();g.moveTo(-10,-7);g.lineTo(0,1);g.lineTo(10,-7);g.stroke();
+    // The way ahead as a dotted line of whole pixels, the letter with stepped folds.
+    const n=Math.max(2,Math.ceil(Math.hypot(end[0]-start[0],end[1]-start[1])/11));g.fillStyle='#ffe398bd';
+    for(let i=0;i<=n;i++){
+      const q=i/n,s=2*q*(1-q);
+      g.fillRect(Math.round(start[0]+(end[0]-start[0])*q),Math.round(start[1]+(end[1]-start[1])*q-120*s),3,2);
+    }
+    g.translate(Math.round(x),Math.round(y));g.fillStyle='#29172a';g.fillRect(-12,-9,24,18);
+    g.fillStyle='#fff0c9';g.fillRect(-10,-7,20,14);g.fillStyle='#9a552f';
+    for(let i=0;i<10;i++){const v=-7+Math.round(i*.8);g.fillRect(-10+i,v,1,2);g.fillRect(9-i,v,1,2)}
     g.fillStyle='#d95b36';g.fillRect(-2,-1,5,5);g.restore();
     return [x,y];
   }
-  return {itinerary,constellation,stars,shade,courier};
+  return {itinerary,constellation,chain,stars,shade,courier};
 })();
 
 // Place small commemorative objects in the same depth queue as townsfolk.

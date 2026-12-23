@@ -408,7 +408,7 @@ globalThis.GuildFolk=(()=>{
     K.local(one.x,one.y,z,0,()=>{
       K.circle(0,1,15,4,'#210f2d80');
       const g=one.gait,lean=p.walk?.045*abs(g.hx)*min(1,g.v/50)+.02*sin(g.step*.1):0,facing=beat.idle&&age>1&&['idle','write','trim'].includes(act)?beat.look:one.dir;
-      K.flip(facing,()=>K.local(0,0,1,lean,()=>body(one,k,id,D,A,S,p,t)));
+      K.flip(facing,()=>K.tilt(lean,()=>body(one,k,id,D,A,S,p,t)));
       K.flip(one.dir,()=>after?.());
       if(wet&&!['light','fish','sit','grill'].includes(act))K.flip(one.dir,()=>umbrella(k,id));
       if(chat&&(floor((clock-chat.at)/1.55)&1)===chat.turn)emote(chat.topic,one.dir*8,-58+round(sin(t*4)));
