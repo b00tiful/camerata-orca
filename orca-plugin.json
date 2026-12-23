@@ -1,19 +1,21 @@
 {
   "manifestVersion": 2,
-  "id": "hearth-hall",
-  "name": "Очаг",
-  "version": "0.9.0",
-  "description": "Пиксельная карта проекта, задачи и статусы агентов активного пространства Orca.",
+  "id": "camerata",
+  "name": "Camerata",
+  "version": "1.0.0",
+  "description": "A living pixel-art map of your AI agents: tasks, statuses and who is waiting for you in the active Orca workspace.",
+  "license": "MIT",
+  "repository": "https://github.com/b00tiful/camerata",
   "engines": { "orca": ">=1.4.291" },
   "execution": "trusted-worker",
   "main": "worker.ts",
   "pluginApi": 1,
   "contributes": {
     "panels": [
-      {"id":"hearth-hall","title":"Очаг","icon":"star","entry":"panel/index.html","whenHidden":"close"}
+      {"id":"camerata","title":"Camerata","icon":"star","entry":"panel/index.html","whenHidden":"close"}
     ],
     "customEditors": [
-      {"id":"hearth-view","title":"Очаг","extensions":[".hearth"],"entry":"panel/index.html","priority":"default"}
+      {"id":"camerata-view","title":"Camerata","extensions":[".camerata"],"entry":"panel/index.html","priority":"default"}
     ]
   },
   "capabilities": [

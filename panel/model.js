@@ -1,7 +1,7 @@
 /* Shared model. A costume token in a terminal title, e.g. [look:142031],
    is six bounded indices. It never becomes executable input. */
 globalThis.Hall = (() => {
-  const regions = {guild:'Гильдия',cave:'Подземелье',lab:'Лаборатория'};
+  const regions = {guild:'Гильдия',vesper:'Веспер',cave:'Подземелье',lab:'Лаборатория'};
   const jobs = ['Кузнец','Чародей','Инженер','Алхимик','Звездочёт','Друид','Повар','Библиотекарь'];
   const fields = {
     hair:['Вихры','Косы','Хвост','Каре','Шипы','Локоны'],
@@ -118,9 +118,9 @@ globalThis.Hall = (() => {
         taskId:String(a.task?.id||a.taskId||''),role:tag('role')||a.role,parentId:a.parentId||panes.get(a.parentPaneKey),tool:String(a.tool||'').slice(0,30),
         note:String(a.note||tag('say')).replace(/\s+/g,' ').trim().slice(0,900),
         failure:a.failure||(/^[1-9]\d*$/.test(tag('exit'))?'exit '+tag('exit')+' '+title:''),
-        source:a.source||'',branch:String(a.branch||''),sessionId:a.sessionId,handle:a.handle,workspace:a.workspace,
+        source:a.source||'',branch:String(a.branch||''),former:[a.terminalId,a.handle,a.paneKey].filter(v=>v&&String(v)!==identity).map(String),sessionId:a.sessionId,handle:a.handle,workspace:a.workspace,
         stateStartedAt:Number.isFinite(a.stateStartedAt)&&a.stateStartedAt>0?a.stateStartedAt:null,
-        state:Object.hasOwn(statuses,a.state)?a.state:'unknown',code:decode(code)?code:null,terminalId:a.terminalId};
+        state:Object.hasOwn(statuses,a.state)?a.state:'unknown',code:decode(code)?code:decode(a.code)?a.code:null,terminalId:a.terminalId};
     });
   }
   const roomKey=(mode,id)=>mode+':'+id;

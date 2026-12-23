@@ -19,6 +19,14 @@
     db.demos.unshift(fresh);db.demo=fresh.id;
     if(db.speed===12&&!matchMedia('(prefers-reduced-motion: reduce)').matches)db.speed=24;
   }
+  // The stock demo teams were renamed for 1.0.0: a saved one moves over with everything set up in it.
+  for(const r of db.demos||[])if(!['caravel','autumn3','vault','meridian'].includes(r.id)&&r.agents.some(a=>a.id==='demo-5')){
+    const fresh=Hall.demoRooms().find(o=>o.region===r.region),was=Hall.roomKey('demo',r.id),now=Hall.roomKey('demo',fresh?.id);
+    if(!fresh||db.demos.some(o=>o.id===fresh.id))continue;
+    if(db.config[was]){db.config[now]=db.config[was];delete db.config[was]}
+    if(db.demo===r.id)db.demo=fresh.id;
+    r.id=fresh.id;r.name=fresh.name;
+  }
   if(!(db.edition>=4)&&db.demos){
     for(const r of db.demos)if(['caravel','autumn3','vault','meridian'].includes(r.id))Hall.equip(r);
   }
@@ -47,7 +55,7 @@
   function selectRoom(){
     if(bridge.type!=='window')return;
     const id=isDemo()?'':room()?.id||'';
-    window.webkit.messageHandlers.hearth.postMessage('room:'+JSON.stringify({id,quotes}));
+    window.webkit.messageHandlers.hall.postMessage('room:'+JSON.stringify({id,quotes}));
   }
   const isDemo=()=>mode==='demo',rooms=()=>isDemo()?db.demos:live;
   function room(){return rooms().find(r=>r.id===db[mode])||rooms()[0]}
@@ -65,7 +73,7 @@
     const el=document.createElement(tag);if(cls)el.className=cls;
     if(text!==undefined)el.textContent=text;return el;
   }
-  const sky=new GuildWeather.Sky(0),audio=new HearthSound();
+  const sky=new GuildWeather.Sky(0),audio=new GuildSound();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const smooth=()=>!!db.speed&&!reduced.matches&&!minimized&&!document.hidden;
   let journey=null,quiet=null,figures=[],star=null;
@@ -76,7 +84,7 @@
     if(!figures.length||power<.15)return;
     g.save();g.translate(192,-396);
     if(power<1)g.globalAlpha=power;
-    HearthJourney.stars(g,figures,clock,power,true);g.restore();
+    GuildJourney.stars(g,figures,clock,power,true);g.restore();
   };
   function modes(){
     $('trail').setAttribute('aria-pressed',String(!!journey));
@@ -125,7 +133,7 @@
   $('trail').onclick=()=>{
     if(journey){finishTrail();stopFlight();draw();return}
     quiet=null;
-    const route=HearthJourney.itinerary(team,focus);
+    const route=GuildJourney.itinerary(team,focus);
     if(!route.length){
       $('sceneNote').textContent=tr('Нет связанных задач');$('sceneNote').hidden=false;
       modes();draw();return;
@@ -147,13 +155,21 @@
     modes();draw();
   };
   $('visitTown').onclick=()=>{cabinet.close();finishTrail();quiet=null;modes();navigate(760,872,1.05)};
+  // The strings between the stars breathe while the cabinet is open.
+  function chart(){
+    const canvas=$('atlas'),g=canvas.getContext('2d'),k=canvas.width/640;
+    g.setTransform(k,0,0,k,0,0);g.clearRect(0,0,640,176);g.fillStyle='#b9caff66';
+    for(let i=0;i<142;i++)g.fillRect((i*183)%640,(i*i*17+31*i)%175,1.6,1.6);
+    const chosen=figures.find(p=>p.item===star),lit=chosen&&GuildJourney.chain(figures,chosen);
+    GuildJourney.stars(g,figures,t,1,false,lit&&new Set(lit));
+    return [chosen,lit];
+  }
   function atlas(){
     const count=config().ledger?.completed||0;
     const milestones=GuildVillage.milestones;
     const next=milestones.find(([n])=>n>count);
     const canvas=$('atlas'),density=Math.min(2,globalThis.devicePixelRatio||1);
     canvas.width=Math.round(640*density);canvas.height=Math.round(176*density);
-    const g=canvas.getContext('2d');g.setTransform(density,0,0,density,0,0);
     const links=$('starLinks');links.replaceChildren();
     for(const {x,y,item} of figures){
       const b=node('button','starHit'),hero=team.find(a=>a.key===item.hero);
@@ -166,11 +182,7 @@
       };
       links.append(b);
     }
-    g.fillStyle='#b9caff66';
-    for(let i=0;i<142;i++)g.fillRect((i*183)%640,(i*i*17+31*i)%175,1.6,1.6);
-    const chosen=figures.find(p=>p.item===star),lit=chosen&&HearthJourney.chain(figures,chosen);
-    HearthJourney.stars(g,figures,0,1,false,lit&&new Set(lit));
-    starCard(chosen,lit);
+    starCard(...chart());
     [...$('honours').children].forEach((li,i)=>li.classList.toggle('starred',!!star&&scene.trophies[i]===star));
     $('progressText').textContent=tr('Завершено')+' · '+count+'  /  '+(next?tr('Дальше')+' · '+tr(next[1])+' ('+next[0]+')':tr('Все украшения открыты'));
     $('visitTown').hidden=!count;
@@ -319,10 +331,70 @@
     }
   }
   function openCabinet(){
-    if(HearthLedger.prune(config())){scene.trophies=config().ledger.items;figures=HearthJourney.constellation(scene.trophies);save()}
+    if(GuildLedger.prune(config())){scene.trophies=config().ledger.items;figures=GuildJourney.constellation(scene.trophies);save()}
     fillCabinet();cabinet.showModal();
   }
   $('awards').onclick=openCabinet;
+  let foreign=[],partial=false,catalogPage=0;
+  const books={live:GuildDirectory.open(bridge,'live'),demo:GuildDirectory.open(bridge,'demo')};
+  const directory=$('directory'),projectFilter=$('agentProject');
+  function track(){
+    const demo=isDemo(),book=books[mode];if(!book.ready)return;
+    // A lone branch that answers for the whole project may not enter the book as a project of its own.
+    // Whoever worked in a branch that is closed by now joins the team of the open project.
+    const joined=r=>({...r,agents:[...r.agents,...(foreign.find(f=>f.id===r.id)?.agents||[]).filter(a=>!r.agents.some(b=>b.id===a.id))]});
+    const data=demo?db.demos:[...live.filter(r=>!issueCode||book.rows.some(b=>b.project===r.id)).map(joined),...foreign.filter(f=>!live.some(r=>r.id===f.id))];
+    const projects=data.map(r=>{
+      const stored=db.config[Hall.roomKey(mode,r.id)],settings={...stored,people:{...stored?.people}};
+      return {id:r.id,name:r.name,agents:Hall.roster(r,demo?settings:book.recall(r.id,r.agents,settings),!demo)};
+    });
+    const heard=new Set(projects.map(p=>p.id)),own=new Set(live.map(r=>r.id));
+    const changed=book.observe(projects,id=>!demo&&(!heard.has(id)?partial||!!issue:own.has(id)&&!!issue));
+    if(changed)book.save().catch(()=>{$('notice').textContent=tr('Настройки доступны до закрытия окна. Хранилище недоступно.')});
+    if(directory.open)showDirectory();
+  }
+  function showDirectory(){
+    const book=books[mode],rows=book.rows,project=projectFilter.value;
+    const titled=a=>isDemo()?tr(a.name):a.name,projects=new Map(rows.map(a=>[a.project,titled(a)]));
+    const names=[...projects.values()];
+    projectFilter.replaceChildren(new Option(tr('Все проекты'),''),...[...projects].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=>
+      new Option(names.indexOf(name)===names.lastIndexOf(name)?name:name+' · '+Hall.hash(id).toString(36).slice(-4),id)));
+    projectFilter.value=projects.has(project)?project:'';
+    // A name given by hand stays as it is, the others follow the language like on the map.
+    const called=a=>db.config[Hall.roomKey(mode,a.project)]?.people?.[parseInt(a.key,36)]?.alias||GuildText.name(a.alias);
+    const list=book.select(projectFilter.value,$('agentPeriod').value,$('findAgent').value,called);
+    const limit=12,pages=Math.max(1,Math.ceil(list.length/limit));
+    catalogPage=Math.min(catalogPage,pages-1);
+    $('agentStats').textContent=tr('Сейчас')+' '+book.size+'   ·   '+tr('Проектов')+' '+projects.size+'   ·   '+tr('Найдено')+' '+list.length+' / '+rows.length;
+    const format=new Intl.DateTimeFormat(GuildText.lang,{dateStyle:'short',timeStyle:'short'});
+    const cards=list.slice(catalogPage*limit,(catalogPage+1)*limit).map(a=>{
+      const when=book.status(a),card=node('article',when==='now'?'current':''),body=node('div'),head=node('div','catalogName');
+      head.append(node('strong','',called(a)),node('small','',tr(when==='now'?Hall.statuses[book.state(a)]||'Сейчас':when==='unknown'?'Нет данных':'В архиве')));
+      body.append(head,node('div','origin',titled(a)+(a.branch?' · '+a.branch:'')),
+        node('div','equipment',[a.agent,a.model||'—',a.effort||'—'].join(' · ')),
+        node('small','',format.format(a.first)+(a.last>a.first?' → '+format.format(a.last):'')));
+      card.append(avatar({...a,look:Hall.decode(a.code)}),body);
+      return card;
+    });
+    $('agentCards').replaceChildren(...cards);$('agentsPage').textContent=(catalogPage+1)+' / '+pages;
+    $('agentsBack').disabled=!catalogPage;$('agentsNext').disabled=catalogPage+1>=pages;
+    $('agentPrivacy').textContent=tr('Локальная история с первого наблюдения. Даты первого и последнего появления.')+
+      (!isDemo()&&(partial||issue)?' '+tr('Часть проектов недоступна.'):'');
+  }
+  function openDirectory(){
+    catalogPage=0;track();showDirectory();directory.showModal();
+  }
+  $('directoryOpen').onclick=openDirectory;
+  $('findAgent').oninput=projectFilter.onchange=$('agentPeriod').onchange=()=>{catalogPage=0;showDirectory()};
+  $('agentsBack').onclick=()=>{catalogPage--;showDirectory()};
+  $('agentsNext').onclick=()=>{catalogPage++;showDirectory()};
+  // What the thing above the command desk does in each world.
+  const arches={guild:'Впустить листья',vesper:'Зажечь витраж',cave:'Разбудить грот',lab:'Запустить портал'};
+  // A frame of map pixels goes round whatever the pointer or the keyboard has reached.
+  function touch(el,spot){
+    const on=()=>{scene.hot=spot;draw()},off=()=>{if(scene.hot===spot){scene.hot=null;draw()}};
+    el.onpointerenter=on;el.onpointerleave=off;el.onblur=off;el.onfocus=()=>{if(el.matches?.(':focus-visible'))on()};
+  }
   const spots=[
     ['board',662,433,33,'Рассмотреть доску команды'],
     ['gust',768,366,47,'Впустить листья'],
@@ -331,6 +403,7 @@
     ['cat',1401,410,19,'Погладить кота'],
     ['feed',340,200,41,'Оставить ягоды'],['play',1196,200,41,'Оставить ягоды'],
     ['trophies',...GuildTrophies.spot,'Полка трофеев'],
+    ['directory',1325,299,37,'Архив агентов'],
     ['desk',767,500,19,'Карта пяти зон'],['bell',842,498,13,'Кто ждёт ответа']
   ].map(([key,x,y,r,title])=>{
     const el=node('button','hotspot');
@@ -344,8 +417,9 @@
       el.title=[GuildTrophies.names[item.job][{ru:0,en:1,fr:2}[GuildText.lang]],hero?.alias||tr(Hall.jobs[item.job]),new Date(item.at).toLocaleString(GuildText.lang)].join(' · ');
     };
     if(key==='desk')el.onpointermove=e=>{el.zone=deskZone(el,e);el.title=zoneTitle(el.zone)};
-    if(key==='board')el.onpointerenter=el.onpointerleave=e=>{scene.boardHot=e?.type==='pointerenter';draw()};
+    const spot={key,el,x,y,r,title,at:[x,y,r]};touch(el,spot);
     el.onclick=e=>{
+      if(key==='directory')return openDirectory();
       if(key==='board')return openPlan();
       if(key==='bell')return nextCall();
       if(key==='desk'){
@@ -355,16 +429,16 @@
       }
       if(key==='trophies')return openCabinet();
       if(!db.speed){$('sceneNote').textContent=tr('Выбери частоту анимации');$('sceneNote').hidden=false;return}
-      scene[key]=t;audio.accent(key);draw();
+      scene[key]=t;audio.accent(key==='gust'?theme:key);draw();
     };
-    stage.append(el);return {key,el,x,y,r,title};
+    stage.append(el);return spot;
   });
   function landmarks(){
     for(const spot of spots){
-      const {el,title}=spot;
-      // Only the guild has bellows. The other themes use the fireplace itself.
-      const [x,y,r]=spot.key==='fire'&&theme!=='guild'?[211,366,26]:spot.key==='cat'?[...HubWorld.anchors.archive.cat,19]:[spot.x,spot.y,spot.r];
-      const [u,v]=view.toScreen(x,y);
+      const {el}=spot,title=spot.key==='gust'?arches[theme]||spot.title:spot.title;
+      // The guild layout has bellows. The other themes use the fireplace itself.
+      const [x,y,r]=spot.key==='fire'&&theme!=='guild'&&theme!=='vesper'?[211,366,26]:spot.key==='cat'?[...HubWorld.anchors.archive.cat,19]:[spot.x,spot.y,spot.r];
+      const [u,v]=view.toScreen(x,y);spot.at=[x,y,r];
       el.hidden=u<0||v<0||u>view.w||v>view.h||view.zoom<.55;
       el.title=tr(title);el.setAttribute('aria-label',el.title);
       if(el.hidden)continue;
@@ -401,7 +475,7 @@
   function callers(){
     const box=$('callers'),list=pick?[]:calls(),short=slim;
     const near=list.map(a=>actors.find(b=>b.id===a.id)).filter(a=>a?.x!=null),far=list.filter(a=>!a.pinned&&a.page!==page);
-    const out=HearthSignals.markers(view,near,short?{l:27,r:27,t:27,b:27}:{l:34,r:34,t:84,b:84}).slice(0,5);
+    const out=GuildSignals.markers(view,near,short?{l:27,r:27,t:27,b:27}:{l:34,r:34,t:84,b:84}).slice(0,5);
     for(const m of out)if(!short&&m.x<196&&m.y>view.h-172){if(m.x<60)m.y=view.h-172;else m.x=196}
     if(far.length)out.push({x:view.w/2,y:view.h-(journey?124:short?30:44),angle:null,ids:far.map(a=>a.id)});
     const keep=new Set();
@@ -581,9 +655,10 @@
     }
     for(;used<bubbles.length;used++)bubbles[used].hidden=true;
   }
+  const messenger={key:'porter',get at(){return [scene.waiter.x,scene.waiter.y+3,20]}};touch($('porter'),messenger);
   $('porter').onclick=()=>{
     if(!db.speed){$('sceneNote').hidden=false;$('sceneNote').textContent=tr('Для доставки чая включи анимацию');return}
-    const near=actors.filter(a=>HubWorld.zone(a.x,a.y)===0);
+    const near=actors.filter(a=>a.y>=396&&a.y<748);
     scene.order(t,near,focus);audio.accent("tea");draw();
   };
   $('mishap').onclick=()=>{
@@ -592,7 +667,7 @@
     if(hero){navigate(hero.x,hero.y,1);scene.spill(t,actors,hero.id)}
   };
   function talks(){
-    $('cadence').hidden=isDemo()||!db.talk;
+    $('cadence').hidden=isDemo()||bridge.type==='web'||!db.talk;
     $('talk').setAttribute('aria-pressed',String(db.talk));
     $('talk').title=db.talk?tr('Скрыть реплики'):tr('Показывать короткие реплики');
   }
@@ -701,13 +776,13 @@
     scene.sky=sky;
     scene.pick=pick&&{spot:pick.spot,agent:actors.find(a=>a.id===pick.id)};
     Atelier.draw(frame,actors,t,theme,view,focus,scene);
-    if(quiet!=null)HearthJourney.shade(frame,view,quiet);
+    if(quiet!=null)GuildJourney.shade(frame,view,quiet);
     if(journey?.from){
       const a=actors.find(b=>b.id===journey.route[journey.index]?.id);
       const u=Math.min(1,(t-journey.at)/2.8);
-      if(a&&smooth())HearthJourney.courier(frame,view,journey.from,point(a),u*u*(3-2*u));
+      if(a&&smooth())GuildJourney.courier(frame,view,journey.from,point(a),u*u*(3-2*u));
     }
-    extras();callers();
+    extras();callers();if($('cabinet').open)chart();
     if(lastMini<0||t-lastMini>=.25){drawMini();lastMini=t}
   }
   let screenRatio=1;
@@ -766,22 +841,22 @@
   }
   $('slim').onclick=()=>{
     db.slim=!slim;save();narrow();
-    if(bridge.type==='window')window.webkit.messageHandlers.hearth.postMessage(slim?'slim':'wide');
+    if(bridge.type==='window')window.webkit.messageHandlers.hall.postMessage(slim?'slim':'wide');
     if(slim)clearFilters();
     list();resize();
   };
   window.addEventListener('resize',()=>{const before=slim;narrow();if(before===slim)return;if(slim)clearFilters();list();resize()});
-  narrow();if(slim&&bridge.type==='window')window.webkit.messageHandlers.hearth.postMessage('slim');
+  narrow();if(slim&&bridge.type==='window')window.webkit.messageHandlers.hall.postMessage('slim');
   // The chronicle of the shift: the lanes of the day and a short replay on a copy of the map.
   const shiftBook=$('shift'),replay=$('replay');
   let day=null,playing=null;
   const spell=ms=>ms>0?HubLog.elapsed({since:0},ms):'—',hour=time=>new Date(time).toLocaleTimeString(GuildText.lang,{hour:'2-digit',minute:'2-digit'});
   function openShift(){
-    const now=Date.now(),book=isDemo()?HearthShift.sample(team,now):config().shift;
-    const span=HearthShift.lanes(book,now),order=new Map(team.map((a,i)=>[a.key,a.pinned?i-99:i]));
+    const now=Date.now(),book=isDemo()?GuildShift.sample(team,now):config().shift;
+    const span=GuildShift.lanes(book,now),order=new Map(team.map((a,i)=>[a.key,a.pinned?i-99:i]));
     span.rows.sort((a,b)=>(order.get(a.key)??99)-(order.get(b.key)??99));
-    const sum=HearthShift.tally(span,scene.trophies),at=time=>(time-span.from)/(span.to-span.from)*100;
-    day={span,prizes:scene.trophies.filter(row=>row.at>=span.from&&row.at<=span.to).map(row=>({...row,pos:HearthShift.progress(span,row.at)})),
+    const sum=GuildShift.tally(span,scene.trophies),at=time=>(time-span.from)/(span.to-span.from)*100;
+    day={span,prizes:scene.trophies.filter(row=>row.at>=span.from&&row.at<=span.to).map(row=>({...row,pos:GuildShift.progress(span,row.at)})),
       heroes:span.rows.map(row=>{const a=team.find(a=>a.key===row.key);return {row,a,face:a&&avatar(a)}}),p:1};
     const best=team.find(a=>a.key===sum.top);
     $('shiftSum').replaceChildren(...[['Завершено',sum.done],['В работе',spell(sum.work)],['Ждали тебя',spell(sum.wait)],['Дольше всех работал',best?.alias||'—']].map(([label,value])=>{
@@ -819,14 +894,14 @@
   }
   function moment(p){
     day.p=Math.max(0,Math.min(1,p));
-    const {span}=day,time=HearthShift.clock(span,day.p),g=replay.getContext('2d'),k=720/map.width;
+    const {span}=day,time=GuildShift.clock(span,day.p),g=replay.getContext('2d'),k=720/map.width;
     $('moment').value=String(Math.round(day.p*1000));$('momentTime').textContent=hour(time);
     $('moment').setAttribute('aria-valuetext',hour(time));
     if(day.line)day.line.style.left=(time-span.from)/(span.to-span.from)*100+'%';
     g.imageSmoothingEnabled=true;g.globalAlpha=1;g.drawImage(map,0,0,720,540);g.fillStyle='#120c2466';g.fillRect(0,0,720,540);
     const tones=['#8fa9f5','#5fe3a7','#ffc14f'],places=[];
     for(const {row,a,face} of day.heroes){
-      const s=HearthShift.stateAt(row,time);
+      const s=GuildShift.stateAt(row,time);
       if(s===3||!a)continue;
       const [x,y]=a.pinned?GuildLife.seats[a.role]:HubWorld.spots[a.slot];
       places.push({a,s,face,x:Math.min(692,x*k+(a.pinned?(a.role==='lead'?-9:9):(a.page||0)*17)),y:y*k});
@@ -933,8 +1008,8 @@
     const now=performance.now(),dt=last?Math.min((now-last)/1000,.2):0;
     last=now;
     if(db.speed)t+=dt;
-    const crowd=[...actors,...scene.folk?.people||[],scene.waiter];
-    for(const a of actors)Atelier.advance(a,t,dt,!db.speed||force,crowd);
+    const crowd=[...actors,...scene.folk?.people||[],...scene.fleet.bots];
+    for(const a of actors)Atelier.advance(a,t,db.speed?dt:0,!db.speed||force,crowd);
     if(following&&!flight){
       const target=actors.find(a=>a.id===following);
       if(target){view.center(target.x,target.y-28);paintMap()}
@@ -948,7 +1023,7 @@
       sky.paint(backdrop,map,view,t);
     }
     audio.update(sky,view,t);
-    scene.step(actors,t,dt,view,db.talk&&db.speed);
+    scene.step(actors,t,db.speed?dt:0,view,db.talk&&db.speed);
     draw();
     if(db.speed&&!$('editor').open&&!$('newRoom').open){
       const interval=1000/db.speed;
@@ -1040,7 +1115,7 @@
   function hoist(){for(const a of team)a.flag=db.names?a.branchFlag:null}
   function flagged(el,a){
     if(a.branchFlag==null)return el;
-    const {color,shape}=HearthSignals.look(a.branchFlag);
+    const {color,shape}=GuildSignals.look(a.branchFlag);
     el.style.setProperty?.('--flag',color);el.dataset.flag=shape;return el;
   }
   const expanded=new Set();
@@ -1162,10 +1237,10 @@
   setInterval(()=>{
     // A day nobody asked about is over for every project.
     for(const cfg of Object.values(db.config))if(cfg.shift?.at<Date.now()-86400000)delete cfg.shift;
-    if(Object.values(db.config).map(cfg=>HearthLedger.prune(cfg)).some(Boolean)){
-      scene.trophies=config().ledger?.items||[];figures=HearthJourney.constellation(scene.trophies);save();if(cabinet.open)fillCabinet();
+    if(Object.values(db.config).map(cfg=>GuildLedger.prune(cfg)).some(Boolean)){
+      scene.trophies=config().ledger?.items||[];figures=GuildJourney.constellation(scene.trophies);save();if(cabinet.open)fillCabinet();
     }
-    if(!isDemo()&&!issue&&team.length&&!minimized&&!document.hidden&&HearthShift.note(config(),team))save();
+    if(!isDemo()&&!issue&&team.length&&!minimized&&!document.hidden&&GuildShift.note(config(),team))save();
     if(!minimized&&!document.hidden)for(const a of team)if(a.age)a.age.textContent=' · '+HubLog.elapsed(a);
   },15000);
   function render(){
@@ -1185,7 +1260,9 @@
     $('source').textContent=demo?tr('Демо'):issue?tr('Нет связи'):'Orca';
     $('source').classList.toggle('live',!demo&&!issue);
     $('notice').textContent=demo||!issue?'':tr(issue)+(issueCode?' ('+issueCode+')':'');
-    $('cadence').hidden=demo||!db.talk;
+    const limited=!demo&&bridge.type==='web';
+    $('talk').hidden=limited;
+    $('cadence').hidden=limited||demo||!db.talk;
     $('mishap').hidden=!demo;
     $('mishap').disabled=!db.speed;
     $('sceneNote').hidden=true;
@@ -1199,7 +1276,9 @@
     }
     $('buttons').replaceChildren();
     const seatsBefore=JSON.stringify([settings.command,settings.crew]);
+    if(r&&!demo&&books.live.ready)books.live.recall(r.id,r.agents,settings);
     team=r?Hall.roster(r,settings,!demo):[];
+    track();
     if(!demo&&JSON.stringify([settings.command,settings.crew])!==seatsBefore)save();
     for(const a of team){
       const person=settings.people[a.key];
@@ -1207,12 +1286,12 @@
       if(!person?.alias)a.alias=GuildText.name(a.alias);
       if(demo&&!a.customTitle)a.title=tr(a.title);
     }
-    const colours=HearthSignals.flags(team.map(a=>a.branch),settings.flags);
+    const colours=GuildSignals.flags(team.map(a=>a.branch),settings.flags);
     if(!demo&&JSON.stringify(colours.book)!==JSON.stringify(settings.flags||[])){settings.flags=colours.book;save()}
     // One branch for everybody needs no flags.
     for(const a of team)a.branchFlag=colours.of.size>1&&a.branch?colours.of.get(a.branch):null;
     hoist();
-    if(!demo&&r&&HearthShift.note(settings,team,Date.now(),changed||looked,!!issue))save();
+    if(!demo&&r&&GuildShift.note(settings,team,Date.now(),changed||looked,!!issue))save();
     looked=false;
     if(!team.some(a=>a.id===focus))focus=null;
     const workers=team.filter(a=>!a.pinned);
@@ -1223,9 +1302,9 @@
     $('prev').disabled=!page;$('next').disabled=page>=total-1;
     events=log.observe(key,team);
     const example=demo&&['caravel','meridian','vault','autumn3'].includes(r?.id);
-    if(r&&HearthLedger.observe(settings,team,example))save();
+    if(r&&GuildLedger.observe(settings,team,example))save();
     scene.trophies=settings.ledger?.items||[];
-    figures=HearthJourney.constellation(scene.trophies);
+    figures=GuildJourney.constellation(scene.trophies);
     scene.growth=settings.ledger?.completed||0;
     if(changed){journey=null;quiet=null}
     modes();
@@ -1233,7 +1312,7 @@
     if(changed&&shiftBook.open)shiftBook.close();
     actors=team.filter(a=>a.pinned||a.page===page);
     scene.observe(team,actors,demo,t);observeSpeech();
-    scene.zones=HearthSignals.zones(actors,a=>a.pinned?0:HubWorld.zone(...HubWorld.spots[a.slot]));
+    scene.zones=GuildSignals.zones(actors,a=>a.pinned?0:HubWorld.zone(...HubWorld.spots[a.slot]));
     for(const a of actors){
       const prev=old.find(b=>b.id===a.id);
       if(prev&&prev.role===a.role)Object.assign(a,{x:prev.x,y:prev.y,dest:prev.dest,path:prev.path,walking:prev.walking,called:prev.called,gait:prev.gait,vacant:prev.slot===a.slot?prev.vacant:null,settled:prev.slot===a.slot&&prev.settled});
@@ -1253,7 +1332,7 @@
   }
   document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{config().region=b.dataset.region;view.home();save();render()});
   $('speed').value=String(db.speed);
-  $('speed').onchange=()=>{db.speed=Number($('speed').value);if(!db.speed){sky.finish();stopFlight();paintMap()}last=0;nextTick=0;$('sceneNote').hidden=true;$('mishap').disabled=!db.speed;scene.delivery=null;save();tick()};
+  $('speed').onchange=()=>{db.speed=Number($('speed').value);if(!db.speed){sky.finish();stopFlight();paintMap()}last=0;nextTick=0;$('sceneNote').hidden=true;$('mishap').disabled=!db.speed;save();tick()};
   function tags(){
     $('buttons').classList.toggle('noNames',!db.names);
     $('tags').setAttribute('aria-pressed',String(db.names));
@@ -1289,7 +1368,7 @@
   $('demo').onclick=()=>{
     mode=isDemo()?'live':'demo';render();
     if(!isDemo())refresh();
-    else if(bridge.type==='window')window.webkit.messageHandlers.hearth.postMessage('pause');
+    else if(bridge.type==='window')window.webkit.messageHandlers.hall.postMessage('pause');
   };
   $('refresh').onclick=()=>refresh();
   const labels=['Причёска','Цвет волос','Костюм','Палитра','Аксессуар','Тон кожи'];
@@ -1374,11 +1453,13 @@
   document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
   $('editor').onclose=()=>{edit=null;last=0;tick()};
   $('newRoom').onclose=()=>{last=0;tick()};
-  window.hearthHidden=value=>{minimized=value;looked||=!value;last=0;tick()};
+  window.hallHidden=value=>{minimized=value;looked||=!value;last=0;tick()};
   document.addEventListener('visibilitychange',()=>{looked||=!document.hidden;last=0;tick();if(!document.hidden&&!isDemo())refresh?.()});
   let previous;
   function receive(data){
-    const json=JSON.stringify(data);if(previous===json)return;
+    const json=JSON.stringify(data);if(previous===json){if(!isDemo())track();return}
+    foreign=(data.directory||[]).map(r=>({id:String(r.id),name:String(r.name||'Orca'),agents:Hall.normalize(r.agents)}));
+    partial=!!data.incomplete;
     previous=json;
     const before=room();
     const previousIssue=issue,previousNames=live.map(r=>[r.id,r.name]);
@@ -1410,7 +1491,7 @@
         const next=db.config[key]??={people:{}};
         next.command??=old.command;next.crew??=old.crew;next.region??=old.region;next.weather??=old.weather;
         next.people={...old.people,...next.people};
-        (next.from??=[]).push(id);changed=true;
+        (next.from??=[]).push(id);if(db.live===id)db.live=r.id;changed=true;
       }
     }
     for(const r of live)for(const a of r.agents){
@@ -1421,11 +1502,12 @@
       if(!saved.code){saved.code=a.code;changed=true}
     }
     if(changed)save();
-    if(bridge.type==='window'&&live.length&&!live.some(r=>r.id===db.live)){
+    if(['window','web'].includes(bridge.type)&&live.length&&!live.some(r=>r.id===db.live)){
       db.live=(live.find(r=>r.preferred)||live.find(r=>r.agents.length)||live[0]).id;
     }
     if(!isDemo()&&(!before||issue!==previousIssue||JSON.stringify(before)!==JSON.stringify(room())||
        JSON.stringify(previousNames)!==JSON.stringify(live.map(r=>[r.id,r.name]))))render();
+    else if(!isDemo())track();
   }
   $('lang').onchange=()=>{
     db.lang=$('lang').value;GuildText.use(db.lang);
@@ -1438,8 +1520,12 @@
     talks();soundLabel();narrow();if(bridge.type==='window')selectRoom();
     save();render();resize();
   };
+  // The first books of 1.0 lay inside the settings. They move to pages of their own, and only then leave.
+  const old=db.directory;
+  await Promise.all(Object.entries(books).map(([name,book])=>book.load(old?.[name])));
+  if(old)Promise.all(Object.values(books).map(book=>book.save())).then(()=>{delete db.directory;save()}).catch(()=>{});
   render();
   resize(); if(typeof ResizeObserver!=="undefined")new ResizeObserver(resize).observe(stage);
   else window.addEventListener("resize",resize);
-  refresh=bridge.connect(receive,()=>db.talk&&!isDemo()&&!document.hidden&&!minimized);
+  refresh=bridge.connect(receive,()=>db.talk&&!isDemo()&&!document.hidden&&!minimized,()=>!isDemo());
 })();

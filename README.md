@@ -1,70 +1,89 @@
-# Очаг для Orca
+# Camerata for Orca
 
-Панель и представление файла `.hearth` показывают пиксельную гильдию, задачи и статусы агентов открытого репозитория. Все его ветки собраны в одной комнате, метка `⑂` в строке показывает ветку.
+**English** · [Русский](README.ru.md) · [Français](README.fr.md)
 
-## Как пользоваться
+A panel and a view for `.camerata` files that show a pixel-art guild with the tasks and statuses of agents in the open repository. All its branches share a room, and the `⑂` mark in a row shows the branch.
 
-- Потяни карту зажатой ЛКМ, измени масштаб колесом или нажми на проценты для обзора всей карты.
-- Нажми «Ждут тебя» и выбери задачу, чтобы найти агента.
-- Выбери задачу в списке, чтобы увидеть дуги между её исполнителем и связанными с ним агентами.
-- Нажми на героя или карандаш, чтобы сменить имя, занятие, внешность, спутника, роль, модель и усилие. Ручная роль важнее автоматической. Модель и усилие заполняют пропуски в данных Orca.
-- В карточке героя есть кнопка «Назначить рабочее место». Выбери одно из 18 мест на карте, и агент закрепится за ним. Занятие при этом не меняется.
-- Нажми на доску слева от командного стола. На ней видно, кто кому поручил работу, кто дольше всех занят и кто ждёт тебя.
-- Метка на краю карты показывает, где агент ждёт ответа, даже если он на другой странице. Колокольчик на командном столе ведёт к таким агентам по очереди, а карта на столе открывает любую из пяти зон.
-- Если веток несколько, у каждой свой вымпел за плечом героя и у названия в списке.
-- «Летопись смены» у списка событий показывает последние сутки команды полосами и коротким повтором.
-- В узкой панели появляется кнопка узкого режима: маленькая карта, счётчики и по одной строке на агента.
-- «Цепочка задач» проводит камеру по связанным поручениям и останавливается на агенте, который ждёт тебя. «Тихая комната» оставляет яркой одну зону и убавляет звук.
-- Нажми на значок терминала в строке, чтобы увидеть последние 60 строк экрана агента. Правый щелчок по строке или герою тоже работает. Окно только показывает текст.
-- По умолчанию выбран английский. Переключатель EN / RU / FR сразу меняет язык интерфейса и готовых примеров. Названия проектов, задачи и сообщения из Orca остаются в оригинале.
-- Выбери 48, 24, 12 или 6 кадров в секунду либо «Статику».
-- В «Авто» игровые сутки длятся 30 минут. Вручную можно выбрать рассвет, день, золотой час, дождь или ночь.
-- Кнопка с динамиком включает звуки мира. По умолчанию звук выключен.
-- В списке мест есть кухня, Звёздный архив, лесные поляны и речной берег.
-- Нажми на робота-официанта, лунные врата, модель планет в обсерватории, мехи в кузнице (в других локациях очаг), кота в библиотеке или одну из двух лесных полян. Это декоративные сценки.
-- Для пробы без настоящих сессий нажми «Демо». Гаечный ключ в демо разыгрывает сбой и уборку.
+The full project with pictures, a demo and other ways to run it: [b00tiful/camerata](https://github.com/b00tiful/camerata).
 
-Кнопка с книгой открывает полевой атлас. Выбери одного из 56 обитателей, чтобы позвать его в мир на 14 секунд. В «Статике» гость останется на месте. Для анимации снова выбери частоту кадров. Встроенные картинки и звуки генерируются локально.
+## Installing
 
-## Команда и трофеи
+```bash
+orca plugin install b00tiful/camerata-orca
+```
 
-Счётчики фильтруют агентов по статусу. Поиск, сортировка и выбор ветки или модели находятся над списком. Стрелка в карточке раскрывает реплику, связи и события. Щелчок по событию находит героя.
+On Linux the command is `orca-ide`. Orca shows the requested rights and asks you to approve them. Then pick the Camerata star in the right panel.
 
-Кубок и полка в зале открывают историю за семь дней. Завершение без ошибки даёт предмет, повторный ход по той же задаче повышает его уровень. Хранятся отпечатки задачи и героя, профессия, время, длительность, число ходов и уровень. До 160 записей на комнату, без текста задач. События между опросами могут быть пропущены.
+## How to use it
 
-Над списком трофеев видно созвездие проекта. Звезда открывает карточку с героем и цепочкой связанных работ. После 1, 5 и 12 завершённых задач на поляне появляются фонари, вымпелы и памятник.
+- Drag the map with the left mouse button, zoom with the wheel or click the percentage to see the whole map.
+- Click “Need input” and pick a task to find the agent.
+- Select a task in the list to see arcs between its agent and the agents linked to it.
+- Click a hero or the pencil to change the name, craft, look, familiar, role, model and effort. A manual role wins over the automatic one. Model and effort fill gaps in Orca data.
+- A hero's card has the “Assign a workplace” button. Pick one of 18 places on the map and the agent stays there. The craft does not change.
+- Click the board to the left of the command table. It shows who gave work to whom, who has been busy longest and who is waiting for you.
+- A marker on the edge of the map shows where an agent is waiting for an answer, even on another page. The bell on the command table leads to such agents in turn, and the map on the table opens any of the five zones.
+- With several branches, each has a pennant behind the hero's shoulder and next to the name in the list.
+- “Shift chronicle” by the event list shows the last day of the team as strips and a short replay.
+- A narrow panel has a button for narrow mode: a small map, counters and one line per agent.
+- “Task trail” leads the camera along linked assignments and stops at an agent that is waiting for you. “Quiet room” keeps one zone bright and lowers the sound.
+- Click the terminal icon in a row to see the last 60 lines of the agent's screen. A right click on the row or the hero works too. The window only shows text.
+- English is the default. The EN / RU / FR switch changes the language of the interface and the demo examples at once. Project names, tasks and messages from Orca stay as they are.
+- Choose 48, 24, 12 or 6 frames per second, or “Still”.
+- In “Auto” a day lasts 30 minutes. By hand you can choose dawn, day, golden hour, rain or night.
+- The speaker button turns on the sounds of the world. Sound is off by default.
+- The planet button or the stained-glass window in the library opens the archive of agents of all projects: portrait, name, project, model, effort and dates. It has search and filters.
+- The list of places has the kitchen, the star archive, forest clearings and the riverbank.
+- Click a robot waiter, the moon gate, the planet model in the observatory, the bellows in the forge (the hearth in other places), the cat in the library or one of the two forest clearings. A pixel frame appears around them under the pointer. These scenes are decorative.
+- To try it without real sessions, press “Demo”. The wrench in the demo plays a failure and the cleaning.
 
-Нажми «?» у масштаба, чтобы вернуть скрытые подсказки. Щелчок по процентам показывает мир вместе с новыми областями на севере и юге. У каждой локации своя панорама.
+The book button opens the field guide. Pick one of 72 creatures to call it into the world for 14 seconds. In “Still” the guest stays in place. Pick a frame rate to bring the animation back. The built-in pictures and sounds are generated locally.
 
-## Роли и сценки
+## Team and trophies
 
-За столом в центре сидят Оркестратор и Советник твоей команды. «Очаг» выбирает их сам по ролям Orca, меткам, связям и порядку терминалов и запоминает для каждого проекта. Если Оркестратор закрыт, его подменяет другой агент до возвращения. Курьер летит к агенту, когда тот начинает работу или получает задачу, и возвращается с отчётом после конца хода.
+The counters filter agents by status. Search, sorting and the choice of a branch or a model are above the list. The arrow in a card opens speech, links and events. A click on an event finds the hero.
 
-По хабу ходят садовник, фонарщик, рыбак и хранитель библиотеки. Это жители мира, а не агенты. Они и герои берут в руки вещи, гладят животных и останавливаются поболтать.
+The cup and the shelf in the hall open the history of seven days. A turn finished without an error earns an object, and another turn on the same task raises its level. Hashes of the task and the hero, the craft, time, duration, number of turns and level are stored, up to 160 records per room, without task texts. Events between two polls may be missed.
 
-Погода, животные, жители, предметы, походы героев на кухню и в архив служат украшением. Статусы и задачи они не меняют, документы проекта не показывают.
+The constellation of the project is above the trophy list. A star opens a card with the hero and the chain of linked work. After 1, 5 and 12 finished tasks lanterns, pennants and a monument appear in a clearing.
 
-## Данные и права
+Press “?” by the zoom to bring back the hidden hints. A click on the percentage shows the world with new areas in the north and south. Each place has its own panorama.
 
-| Право | Зачем |
+## Roles and scenes
+
+The Orchestrator and the Advisor of your team sit at the table in the centre. Camerata chooses them by Orca roles, tags, links and the order of terminals, and remembers them for each project. If the Orchestrator is closed, another agent stands in until it returns. A courier flies to an agent when it starts working or gets a task, and returns with a report after the turn ends.
+
+A gardener, a lamplighter, a fisher and the keeper of the library walk around the hub. They are inhabitants of the world, not agents. They and the heroes pick things up, stroke animals and stop for a chat.
+
+Weather, animals, townsfolk, objects and the heroes' trips to the kitchen and the archive are decoration. They change no statuses or tasks and show no project documents.
+
+## Data and rights
+
+| Permission | Why |
 | --- | --- |
-| `agent:read` | Список агентов и события статусов |
-| `workspace:read` | Ветки репозитория, их названия и смена рабочего пространства |
-| `terminal:read` | Окно просмотра терминала и автоматические реплики |
-| `storage:own` | Настройки в хранилище плагина |
+| `agent:read` | The list of agents in this and other projects, and status events |
+| `workspace:read` | Branches of the repository, their names and workspace changes |
+| `terminal:read` | The terminal view and automatic speech |
+| `storage:own` | Settings and the agent archive in the plugin's storage |
 
-Профиль `trusted-worker`. Файл `worker.ts` работает в отдельном процессе Node.js с правами твоей учётной записи, права из таблицы ограничивают только обращения к Orca. Worker не пишет в терминалы, не запускает команды и не обращается к сети. Для модели и уровня рассуждения используются локальные журналы Claude Code, Codex и база соответствующей сессии Antigravity CLI. Если данных нет, выводится прочерк.
+The profile is `trusted-worker`. The file `worker.ts` runs in a separate Node.js process with the rights of your user account, and the permissions in the table limit only calls to Orca. The worker does not write to terminals, does not start commands and does not use the network. For the model and reasoning effort it reads local logs of Claude Code and Codex and the database of the matching Antigravity CLI session. Without data a dash is shown.
 
-Реплики включены по умолчанию. При открытой панели «Очаг» читает видимые сообщения ассистента из журналов активных сессий Claude Code и Codex, статусы Orca и по очереди экраны работающих локальных агентов, до 60 строк одного экрана раз в несколько секунд. Фильтр отбрасывает команды и признаки секретов, но может ошибаться. Отключай реплики кнопкой с облачком перед показом экрана. Текст реплик не сохраняется. Нажми на облачко, чтобы прочитать отрывок целиком.
+Speech is on by default. While the panel is open, Camerata reads visible assistant messages from the logs of active Claude Code and Codex sessions, Orca statuses and, in turn, the screens of working local agents, up to 60 lines of one screen every few seconds. A filter drops commands and signs of secrets, but it can be wrong. Turn speech off with the bubble button before sharing your screen. Speech is not stored. Click a bubble to read the whole excerpt.
 
-На экране терминала могут быть пароли и ключи, «Очаг» их не скрывает. Не открывай просмотр при показе экрана.
+A terminal screen may contain passwords and keys, and Camerata does not hide them. Do not open the terminal view while sharing your screen.
 
-Если общий список веток не загрузился, панель покажет открытую ветку и назовёт причину. Нужна Orca с Host API 1.10. Журнал событий хранится только в памяти.
+If the full list of branches did not load, the panel shows the open branch and names the reason. You need Orca with Host API 1.10. The event log lives in memory only.
 
-Панель показывает лишь то, что ей передаёт Orca. Прочерк вместо модели или усилия означает, что их нет ни в данных Orca, ни в журнале сессии на этом компьютере. Если Orca не передала связь между агентами, дуги не появятся, а ведущая пара выбирается по порядку терминалов. Роль, модель и усилие можно указать в карточке героя или метками в заголовке задачи, например `[role:lead] [model:название] [effort:high]`. Сбой показывается при неудачном итоге хода от Orca или по метке `[exit:1]`. Параметр `--terminal-signals` доступен только в отдельном окне Linux.
+The panel shows only what Orca passes to it. A dash instead of a model or effort means that neither Orca data nor a session log on this computer has it. If Orca reported no link between agents, there are no arcs, and the leading pair is chosen by the order of terminals. Role, model and effort can be set in a hero's card or with tags in the task title, for example `[role:lead] [model:name] [effort:high]`. A failure is shown after a failed turn reported by Orca or with the tag `[exit:1]`. The option `--terminal-signals` exists only in the separate Linux window.
 
-Летопись смены хранит в настройках плагина время, отпечаток героя и статус за последние сутки, до 480 записей на комнату. Названия веток и задач туда не попадают.
+The shift chronicle keeps the time, a hash of the hero and the status of the last day in the plugin's settings, up to 480 records per room. Names of branches and tasks are not stored there.
 
-Файл `.hearth` служит точкой входа в большую вкладку, его содержимое остаётся без изменений.
+The agent archive keeps the name, look, project, branch, program, model, effort and dates in the plugin's storage. It has no tasks, speech or session ids. To learn about agents of other projects, the worker asks Orca for their list but does not read their terminals. Only the model and effort are taken from session logs on this computer. It waits for an answer for 2.5 seconds at most and updates it every 20 seconds. Branches without open terminals are polled every 10 minutes. Orca gives a plugin up to 5 MB, enough for about 10 thousand agents.
 
-При открытии `panel/index.html` вне Orca доступно локальное демо.
+A `.camerata` file is an entry point to the large tab, and its contents never change.
+
+Opening `panel/index.html` outside Orca gives a local demo.
+
+## Licence
+
+[MIT](LICENSE). The bundled Alegreya Sans font is under the [SIL Open Font License 1.1](panel/Alegreya-LICENSE.txt).

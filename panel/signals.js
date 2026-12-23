@@ -1,6 +1,6 @@
 // Quiet signs on the map: where somebody waits outside the window, how the five zones
 // are doing and which branch a hero works in. Nothing here moves the camera or makes a sound.
-globalThis.HearthSignals=(()=>{
+globalThis.GuildSignals=(()=>{
   const waits=a=>a.state==='waiting'||a.state==='blocked';
   // Marks on the border of the free part of the window, on the way from its middle to a hero.
   // Whoever comes first matters most: marks that would touch join the earlier one.

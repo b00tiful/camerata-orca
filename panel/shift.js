@@ -1,6 +1,6 @@
 // The day of the team as a list of changes: [time, hero, state]. No titles, no words, no
 // session ids. The rows of one project live for a day and are only kept on this computer.
-globalThis.HearthShift=(()=>{
+globalThis.GuildShift=(()=>{
   const HOUR=3600000,DAY=24*HOUR,GAP=12*60000,SAVE=5*60000,MOST=480;
   // 0 rests, 1 works, 2 waits for a person, 3 is not known or has left.
   const code=state=>state==='working'?1:state==='waiting'||state==='blocked'?2:state==='done'?0:3;

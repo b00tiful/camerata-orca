@@ -1,5 +1,5 @@
 // Local visualisation only. Links represent observed parent ids, never invented delegation.
-globalThis.HearthJourney=(()=>{
+globalThis.GuildJourney=(()=>{
   function itinerary(team,selected){
     const byId=new Map(team.map(a=>[a.id,a]));
     const waiting=a=>a.state==='waiting'||a.state==='blocked';
@@ -56,14 +56,32 @@ globalThis.HearthJourney=(()=>{
     }
     return points.filter(p=>lit.has(p));
   }
+  // Strings of fate: hardly there, in whole pixels. Each one sways and breathes at its own slow pace,
+  // and now and then a glint runs along it from the older star to the younger one.
+  const faint=[.07,.12,.18,.27,.42];
+  function strings(g,points,t,power,size){
+    const {sin,round,hypot,ceil,min,max,abs,PI}=Math,rows=faint.map(()=>[]);
+    for(const p of points)if(p.link){
+      const {x,y,link}=p,dx=x-link.x,dy=y-link.y,long=hypot(dx,dy)||1,n=max(2,ceil(long/size/2)),seed=x*.37+y*.91;
+      const breath=1.1+1.1*sin(t*.45+seed),sway=min(6,long*.018)*sin(t*.6+seed*2),glint=(t*.09+seed)%2.4-.2;
+      for(let i=1;i<n;i++){
+        const q=i/n,near=max(0,1-abs(q-glint)*long/46),bow=sway*sin(q*PI)/long;
+        rows[min(4,round(breath*(.55+.45*sin(q*PI))+near*3.4))].push(round(link.x+dx*q-dy*bow),round(link.y+dy*q+dx*bow));
+      }
+    }
+    rows.forEach((list,k)=>{
+      if(!list.length)return;
+      g.globalAlpha=power*faint[k];g.fillStyle=k>2?'#fff0cf':'#bfd2ff';g.beginPath();
+      for(let i=0;i<list.length;i+=2)g.rect(list[i],list[i+1],size,size);
+      g.fill();
+    });
+  }
   function stars(g,points,t,power=1,sky=false,lit=null){
     if(sky){
       const project=p=>({x:p.x*1.8,y:p.y*.68});
       points=points.map(p=>({...project(p),item:p.item,link:p.link&&project(p.link)}));
     }
-    g.save();g.lineWidth=1;g.strokeStyle='#adcafa77';g.beginPath();
-    for(const p of points)if(p.link){g.moveTo(p.x,p.y);g.lineTo(p.link.x,p.link.y)}
-    g.stroke();
+    g.save();strings(g,points,t,power,sky?2:1);g.globalAlpha=power;
     if(lit){
       g.lineWidth=2;g.strokeStyle='#ffe6a2';g.beginPath();
       for(const p of points)if(lit.has(p)&&lit.has(p.link)){g.moveTo(p.x,p.y);g.lineTo(p.link.x,p.link.y)}
@@ -77,7 +95,8 @@ globalThis.HearthJourney=(()=>{
       g.globalAlpha=power*(.16+.07*Math.sin(x+t*1.6));
       g.beginPath();g.arc(x,y,size*1.9,0,Math.PI*2);g.fill();
       g.globalAlpha=power*.95;
-      g.fillRect(x-1,y-size,2,2*size);g.fillRect(x-size,y-1,2*size,2);
+      const radius=size*(.52+.06*Math.sin(t*2+x));
+      g.beginPath();g.arc(x,y,radius,0,Math.PI*2);g.fill();
       g.fillStyle='#fff';g.fillRect(x-1,y-1,2,2);
     }
     g.restore();
@@ -110,6 +129,7 @@ globalThis.HearthJourney=(()=>{
 // Place small commemorative objects in the same depth queue as townsfolk.
 globalThis.GuildVillage=(()=>{
   const colors={
+    vesper:['#171626','#53344c','#be765b','#ffd19c','#e64150'],
     guild:['#4e2931','#a95735','#f1b45c','#ffe39a','#cf4457'],
     lab:['#17273d','#465675','#73b3d0','#9cf9fd','#268bad'],
     cave:['#261935','#504179','#ae8ddd','#f2c4ff','#9149b4']
@@ -118,12 +138,14 @@ globalThis.GuildVillage=(()=>{
   function layers(kit,scene,t,region,view){
     const n=scene?.growth||0,sites=HubWorld.growth?.[region],out=[];
     if(!n||!sites)return out;
-    const [ink,base,trim,shine,cloth]=colors[region],{r,pill,light,local}=kit;
+    const {r,pill,light,local}=kit,weather=globalThis.GuildWeather;
     const night=scene.sky?.weight('night',t)||0;
     sites.forEach(([x,y],i)=>{
       const kind=i===0?2:[2,5,6,7].includes(i)?1:0;
       if(n<milestones[kind][0]||!view.covers({x,y}))return;
-      out.push([y,()=>local(x,y,1,0,()=>{
+      const paint=()=>{
+        const shade=weather?.tint(scene.sky,t,x,y,.15);
+        const [ink,base,trim,shine,cloth]=colors[region].map((c,j)=>shade&&j!==3?weather.dye(c,shade):c);
         pill(-12,-4,24,6,'#110f204a');
         pill(-8,-6,16,6,ink);r(-6,-5,12,2,base);r(-4,-6,8,1,trim);
         if(kind===2){
@@ -139,6 +161,8 @@ globalThis.GuildVillage=(()=>{
             if(w>2){r(1-w,top+2*j,w-1,2,j<0?shine:trim);r(0,top+2*j,w-1,2,j<0?cloth:base)}
           }
           r(-2,top-5,2,5,'#fff4db');
+          r(-5,-12,10,4,ink);r(-4,-12,8,3,trim);
+          for(const a of [-3,0,3])r(a,-11,1,1,ink);
           return;
         }
         r(-3,-30,6,24,ink);r(-1,-29,2,22,base);r(-2,-9,4,2,trim);
@@ -148,13 +172,21 @@ globalThis.GuildVillage=(()=>{
             const u=j*2+2,v=-32+Math.round(Math.sin(t*2+j*.62));
             r(u,v,2,13-j,ink);r(u,v+1,2,10-j,cloth);r(u,v+1,2,1,trim);
             if(j<4)r(u,v+4,2,2,trim);
+            if(j===1||j===5)r(u,v+2,1,7-j,base);
+            r(u,v+9-j,2,1,base);
           }
         }else{
           pill(-6,-29,12,14,ink);r(-4,-26,8,8,base);r(-3,-25,6,6,shine);
           r(-7,-29,14,2,ink);r(-4,-31,8,2,trim);r(-2,-33,4,2,base);
+          r(-4,-19,8,1,trim);r(-1,-25,1,5,'#fffde0');r(3,-26,1,7,trim);
           light(0,-22,13+night*12+Math.sin(t*3+i),shine+(night>.4?'77':'32'));
         }
-      })]);
+      };
+      out.push([y,()=>{
+        const g=kit.g?.(),clipped=g&&GuildPaths.behind(g,x,y,22,46);
+        local(x,y,1,0,paint);
+        if(clipped)g.restore();
+      }]);
     });
     return out;
   }

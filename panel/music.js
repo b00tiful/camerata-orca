@@ -1,5 +1,5 @@
 // All sound is made locally after a click. No timer runs independently of the map.
-globalThis.HearthSound=class {
+globalThis.GuildSound=class {
   get playing(){return !!this.ctx}
   close(){this.ctx?.close();this.ctx=null;this.layers=null;this.out=null}
   pause(){if(this.ctx?.state==='running')this.ctx.suspend()}
@@ -34,7 +34,7 @@ globalThis.HearthSound=class {
   }
   accent(key){
     if(!this.playing||!this.layers)return;
-    const pair=({tea:[784,987],cat:[440,523],gust:[587,880],spin:[523,784],fire:[196,293]})[key]||[392,587];
+    const pair=({tea:[784,987],cat:[440,523],gust:[587,880],spin:[523,784],fire:[196,293],guild:[587,880],vesper:[220,262],cave:[988,1319],lab:[659,1047]})[key]||[392,587];
     pair.forEach((f,i)=>this.note(f,i*.13,.85,.11));
   }
   update(sky,v,t){

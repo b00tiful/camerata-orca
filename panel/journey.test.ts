@@ -2,7 +2,7 @@ import {assert,test} from 'orca/testing'
 import './model.js'
 import './journey.js'
 
-const journey=(globalThis as any).HearthJourney
+const journey=(globalThis as any).GuildJourney
 const village=(globalThis as any).GuildVillage
 
 function mockCanvas(){
@@ -114,21 +114,36 @@ test('Stars renders both atlas and sky projections without squashing star crosse
   const p1={x:200,y:100,item:{grade:2},link:p0}
   const atlas=mockCanvas()
   journey.stars(atlas.g,[p0,p1],0,0.8,false)
-  assert.deepEqual(atlas.calls.find(c=>c[0]==='moveTo'),['moveTo',200,100])
-  assert.deepEqual(atlas.calls.find(c=>c[0]==='lineTo'),['lineTo',100,50])
   const atlasRects=atlas.calls.filter(c=>c[0]==='fillRect')
-  assert.equal(atlasRects.length,6) // 3 rects per star (vertical, horizontal, white core)
-  assert.deepEqual(atlasRects[0].slice(1,5),[99,47,2,6]) // grade 0 -> size 3
-  assert.deepEqual(atlasRects[3].slice(1,5),[199,94,2,12]) // grade 2 -> size 6
-
+  assert.deepEqual(atlasRects.map(c=>c.slice(1,5)),[[99,49,2,2],[199,99,2,2]])
+  const glows=atlas.calls.filter(c=>c[0]==='arc')
+  assert.equal(glows.length,4)
+  assert.ok(glows[3][3]>glows[1][3])
   const sky=mockCanvas()
   journey.stars(sky.g,[p0,p1],0,1,true)
-  assert.deepEqual(sky.calls.find(c=>c[0]==='moveTo'),['moveTo',360,68])
-  assert.deepEqual(sky.calls.find(c=>c[0]==='lineTo'),['lineTo',180,34])
   const skyRects=sky.calls.filter(c=>c[0]==='fillRect')
-  assert.equal(skyRects.length,6)
-  assert.deepEqual(skyRects[0].slice(1,5),[179,30,2,8]) // sky grade 0 -> size 4, un-squashed 2px stroke
-  assert.deepEqual(skyRects[3].slice(1,5),[359,61,2,14]) // sky grade 2 -> size 7
+  assert.deepEqual(skyRects.map(c=>c.slice(1,5)),[[179,33,2,2],[359,67,2,2]])
+})
+
+test('A link is a faint string in whole pixels that sways and breathes between its two stars',()=>{
+  const p0={x:100,y:50,item:{grade:0},link:undefined as any},p1={x:200,y:100,item:{grade:2},link:p0}
+  const at=(t:number,sky:boolean)=>{
+    const c=mockCanvas();journey.stars(c.g,[p0,p1],t,1,sky)
+    assert.ok(!c.calls.some(k=>k[0]==='stroke'),'No drawn line without a chosen star')
+    return {dots:c.calls.filter(k=>k[0]==='rect').map(k=>k.slice(1)),light:c.calls.filter(k=>k[0]==='fill'&&['#bfd2ff','#fff0cf'].includes(k[2])).length}
+  }
+  for(const [sky,size,a,b] of [[false,1,[100,50],[200,100]],[true,2,[180,34],[360,68]]] as any[]){
+    const looks=new Set<string>()
+    for(let t=0;t<30;t+=1.5){
+      const {dots,light}=at(t,sky);assert.ok(dots.length>20&&light>0&&light<=5)
+      for(const [x,y,w,h] of dots){
+        assert.ok([x,y].every(Number.isInteger)&&w===size&&h===size)
+        assert.ok(x>=a[0]-7&&x<=b[0]+7&&y>=a[1]-7&&y<=b[1]+7,[x,y].join())
+      }
+      looks.add(JSON.stringify(dots))
+    }
+    assert.ok(looks.size>15,'It moves')
+  }
 })
 
 test('Shade cuts out visible zones with evenodd fill and skips off-screen cutouts',()=>{

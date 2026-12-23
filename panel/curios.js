@@ -209,7 +209,7 @@ globalThis.GuildCurios=(()=>{
     const {wall:[x,y,w,h]}=HubWorld.anchors.command,{r,line,light,sparkle,pill}=K,id=region==='lab'?2:region==='cave'?1:0,[cord,text,paper]=lines[id];
     const team=scene.team||[],crew=team.filter(a=>!a.pinned).slice(0,18),lead=team.find(a=>a.role==='lead'),aide=team.find(a=>a.role==='aide');
     const state=scene.board||{page:0,at:-99},busy=t-state.at<14,q=busy?min(1,(t-state.at)/8):1,page=state.page%3;
-    if(busy||scene.boardHot)light(x+w/2,y+h/2,64,scene.boardHot?'#ffe08a80':'#ffe9b050');
+    if(busy||scene.hot?.key==='board')light(x+w/2,y+h/2,64,scene.hot?.key==='board'?'#ffe08a80':'#ffe9b050');
     r(x,y,w,h,paper);
     const head=(a,u,v,big)=>{
       const p=hairs[a.look.color];r(u-3,v-3,big?8:6,big?7:5,ink);r(u-2,v-2,big?6:4,big?5:3,p[2]);r(u-2,v-2,big?6:4,1,p[3]);

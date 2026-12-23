@@ -1,6 +1,6 @@
 // A week of locally observed completions. No titles, task bodies, terminal
 // output or provider session identifiers are written to storage.
-globalThis.HearthLedger=(()=>{
+globalThis.GuildLedger=(()=>{
   const week=7*24*3600000;
   const recent=(entry,now)=>entry.at>now-week&&entry.at<=now;
   function prune(settings,now=Date.now()){

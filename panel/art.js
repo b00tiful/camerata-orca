@@ -27,6 +27,22 @@ const Atelier = (() => {
   let g;
   // The matrix of the current drawing in the world, and the pixel layer while one is open.
   let m=[1,0,0,1,0,0],px=null;
+  // People, robots and their tools are painted for a warm hall. Vesper has so little light that they
+  // would glow in it, so there every colour loses a third of its light and a part of its strength.
+  const calm=[.68,.6].map(k=>Object.assign(new Map(),{k,by:[k*.98,k*.99,k*1.04],known:new Map()}));
+  let hush=null;
+  function low(c){
+    if(!hush||!c)return c;
+    let v=hush.known.get(c);
+    if(!v){
+      const p=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),l=p[0]*.3+p[1]*.59+p[2]*.11;
+      v='#'+p.map((n,i)=>Math.round((n+(l-n)*.34)*hush.by[i]).toString(16).padStart(2,'0')).join('')+c.slice(7);
+      hush.known.set(c,v);
+    }
+    return v;
+  }
+  // Signs and lights that have to be seen keep their colours.
+  const lit=draw=>{const h=hush;hush=null;try{draw()}finally{hush=h}};
   const step=([a,b,c,d,e,f],x,y,s,q)=>{
     const u=cos(q)*s,v=sin(q)*s;
     return [a*u+c*v,b*u+d*v,c*u-a*v,d*u-b*v,a*x+c*y+e,b*x+d*y+f];
@@ -64,17 +80,17 @@ const Atelier = (() => {
     if(px)turn();else if(!GuildPixels.ready())draw();else pixel(0,turn,false);
   }
   function r(x,y,w,h,c){
-    if(px)return px.rect(m,round(x),round(y),w,h,c,false,c===ink);
-    g.fillStyle=c;g.fillRect(round(x),round(y),w,h);
+    if(px)return px.rect(m,round(x),round(y),w,h,low(c),false,c===ink);
+    g.fillStyle=low(c);g.fillRect(round(x),round(y),w,h);
   }
   function pill(x,y,w,h,c){
-    if(px)return px.rect(m,round(x),round(y),w,h,c,true,c===ink);
+    if(px)return px.rect(m,round(x),round(y),w,h,low(c),true,c===ink);
     r(x+1,y,w-2,h,c);r(x,y+1,1,h-2,c);r(x+w-1,y+1,1,h-2,c);
   }
   function line(x,y,X,Y,c,w=1){
-    if(px)return px.line(m,x,y,X,Y,c,w,c===ink);
+    if(px)return px.line(m,x,y,X,Y,low(c),w,c===ink);
     if(solo((x+X)/2,(y+Y)/2,()=>line(x,y,X,Y,c,w)))return;
-    g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.strokeStyle=c;g.lineWidth=w;g.stroke();
+    g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.strokeStyle=low(c);g.lineWidth=w;g.stroke();
   }
   // A stroke antialiases inside the costume atlas and then gets magnified.
   function limb(x,y,X,Y,c,w){
@@ -83,29 +99,30 @@ const Atelier = (() => {
   }
   function poly(points,fill,stroke,w=1){
     if(!points.length)return;
-    if(px)return px.poly(m,points,fill,stroke,w);
+    if(px)return px.poly(m,points,low(fill),low(stroke),w);
     if(solo(...points[0],()=>poly(points,fill,stroke,w)))return;
     g.beginPath();points.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();
-    if(fill){g.fillStyle=fill;g.fill()}
-    if(stroke){g.strokeStyle=stroke;g.lineWidth=w;g.stroke()}
+    if(fill){g.fillStyle=low(fill);g.fill()}
+    if(stroke){g.strokeStyle=low(stroke);g.lineWidth=w;g.stroke()}
   }
   function circle(x,y,a,b,fill,edge,w=1){
-    if(px)return px.ellipse(m,x,y,a,b,fill,edge,w);
+    if(px)return px.ellipse(m,x,y,a,b,low(fill),low(edge),w);
     if(solo(x,y,()=>circle(x,y,a,b,fill,edge,w)))return;
     g.beginPath();g.ellipse(x,y,a,b,0,0,tau);
-    if(fill){g.fillStyle=fill;g.fill()}
-    if(edge){g.strokeStyle=edge;g.lineWidth=w;g.stroke()}
+    if(fill){g.fillStyle=low(fill);g.fill()}
+    if(edge){g.strokeStyle=low(edge);g.lineWidth=w;g.stroke()}
   }
   function light(x,y,size,c){
     // Glow stays soft. It lies over everything that was drawn before it.
     if(px){px.end(g);const s=Math.hypot(m[0],m[1]);[x,y,size]=[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5],size*s]}
+    if(hush)c=low(c.slice(0,7))+c.slice(7);
     const radial=g.createRadialGradient(x,y,0,x,y,size);
     radial.addColorStop(0,c);radial.addColorStop(1,c.slice(0,7)+'00');
     g.fillStyle=radial;g.fillRect(round(x-size),round(y-size),size*2,size*2);
   }
   function sparkle(x,y,c,l=3){
-    if(px)return px.star(m,x,y,c,l);
-    r(x-l,y,l*2+1,1,c);r(x,y-l,1,l*2+1,c);r(x-1,y-1,3,3,c);
+    if(px)return px.star(m,x,y,low(c),l);
+    circle(x,y,l*.52,l*.68,c);r(x-.5,y-.5,1,1,ivory);
   }
   function local(x,y,scale,angle,draw){
     if(angle&&solo(x,y,()=>local(x,y,scale,angle,draw)))return;
@@ -219,7 +236,7 @@ const Atelier = (() => {
     const step=p.walk?round(2*sin(p.phase??t*13)):0;
     // How far the crown of the head moves aside. The rows below follow in whole pixels.
     const bob=p.walk?0:round(.65*sin(t*3+a.seed)),blink=blinks(a,t),shift=round(51*lean);
-    const key=[shift,Hall.encode(a.look),a.gaze,a.back,a.tint,step,bob,blink,p.deskArm,p.left,p.right,p.bend,!!p.walk,!!p.sit,round(sin(t*2)*1.5)].join('|');
+    const key=[shift,Hall.encode(a.look),a.gaze,a.back,a.tint,hush?.k,step,bob,blink,p.deskArm,p.left,p.right,p.bend,!!p.walk,!!p.sit,round(sin(t*2)*1.5)].join('|');
     let layer=poses.get(key);
     if(!layer){
       if(!atlasPage){
@@ -299,7 +316,7 @@ const Atelier = (() => {
     });
   }
   function portrait(ctx,a,w,h,bust=false) {
-    g=ctx;m=[1,0,0,1,0,0];g.clearRect(0,0,w,h);
+    g=ctx;m=[1,0,0,1,0,0];hush=null;g.clearRect(0,0,w,h);
     if(bust){local(w/2,h+22,2,0,()=>person({...a,seed:1},0,{}));return}
     // Whole multiples only: a costume texel never lands between two pixels.
     local(w/2,h*.97,Math.max(1,Math.floor(Math.min(w/36,h/50))),0,()=>person({...a,seed:1},0,{}));
@@ -541,10 +558,10 @@ const Atelier = (() => {
       });
     });
   }
-  function archive(t,keeper,reader){
+  function archive(t,keeper,reader,region){
     const hot=keeper?.dest?.activity==='chart'&&!keeper.walking;
     local(1325,350,1,0,()=>{
-      light(0,0,68,'#9c5bff52');
+      light(0,0,68,region==='vesper'?'#8fa3c040':'#9c5bff52');
       for(let i=0;i<3;i++){
         const a=32+18*i,b=11+9*i,u=t*(.51-.08*i)+i*2;
         circle(0,0,a,b,null,'#ffe7aa5b');
@@ -559,7 +576,7 @@ const Atelier = (() => {
     if(hot){
       for(let i=0;i<5;i++){
         const u=t*.76+i*tau/5,x=1325+cos(u)*60,y=420+sin(u)*12;
-        light(x,y,11,'#dca7ff80');
+        light(x,y,11,region==='vesper'?'#cfd8e880':'#dca7ff80');
         if(i%2)sparkle(x,y,ice,3);else book(x,y,t+i,.44);
       }
     }
@@ -593,7 +610,7 @@ const Atelier = (() => {
       circle(0,-21,29,9,ivory,ink,3);pill(-16,-33,33,13,'#cc5737');r(-13,-31,26,5,gold);
       const x=20+sin(t*4)*5,y=-36-14*Math.max(0,sin(t*4));
       line(28,-23,x,y,ivory,3);r(x-2,y-2,6,5,'#6aaa3c');
-    }else if(a.dest?.activity==='read'||k===7){
+    }else if(k===7){
       book(0,-28,t,1.38);
       if(a.dest?.activity==='chart'){
         let px,py;
@@ -786,7 +803,7 @@ const Atelier = (() => {
       const phase=(t+a.seed%4)%32,turn=Math.floor((t+a.seed%4)/32),luck=k=>GuildPaths.dice(a.seed,turn,k);
       if(phase>8+2*luck(1)&&phase<22-2*luck(2)){
         if(a.slot===3)return {x:222,y:519};
-        if(a.slot===5)return {x:1343,y:566,activity:'read'};
+        if(a.slot===5)return GuildLife.library(a,t,'rest'+turn,0,crowd);
         [x,y]=GuildPaths.settle(x+(luck(3)<.5?-1:1)*(28+22*luck(4)),y+24*(luck(5)-.5));
       }
     }
@@ -1011,7 +1028,7 @@ const Atelier = (() => {
   }
   function drawActor(a,t,company,scene,region){
     const mood=scene?.sky?.look(t);
-    a.tint=mood==='night'?'#7560dd1c':mood==='rain'?'#468ada14':null;
+    a.tint=hush?null:mood==='night'?'#7560dd1c':mood==='rain'?'#468ada14':null;
     a.gaze=a.pinned&&sin((t+(a.role==='lead'?.35:0))*1.57)>-.33?(a.role==='lead'?1:-1):0;
     const top=a.dest?.thing?.act==='board'&&!a.walking; // a companion does not hide the board
     if(a.charm)familiar(a.charm,t+a.seed,a.x+(top?25:a.role==='aide'?31:-31),a.y-(top?84:43),.94);
@@ -1024,11 +1041,11 @@ const Atelier = (() => {
         const bend=busy?round((1-cos(beat*1.57))*(side===1?1:1.55)):0;
         local(0,0,2.6,0,()=>person(a,t,{bend,deskArm:busy?side:0,
           right:[12,wave?-23:-10+round(sin(beat*3)*2)],left:[-12,wave?-23:-10+round(sin(beat*3)*2)]},.025*side*bend));
-        if(a.state!=='working')bubble(a.state,t);
+        if(a.state!=='working')lit(()=>bubble(a.state,t));
         return;
       }
       const mobile=a.state==='working'&&!a.pinned&&(a.walking||a.dest?.activity==='errand');
-      const activity=a.dest?.activity,guest=(activity==='read'||activity==='taste'||activity==='curio'||breaks.has(activity))&&!a.walking;
+      const activity=a.dest?.activity,guest=(activity==='browse'||activity==='read'||activity==='taste'||activity==='curio'||breaks.has(activity))&&!a.walking;
       const k=mobile||a.walking||guest||a.state!=='working'?-1:a.job;
       const gait=a.gait||{},stepping=a.walking&&!(gait.v<9),work=GuildPaths.pulse(t,a.seed),w=work.t;
       let p={walk:stepping,phase:(gait.step||0)*.128};
@@ -1046,6 +1063,14 @@ const Atelier = (() => {
       }
       if(k===7||guest)p={left:[-10,-11],right:[10,-12+round(2*sin(w*4))],bend:2};
       const thing=guest&&a.dest.thing,age=t-(gait.here??t),left=(a.dest?.until??t+9)-t,look=thing&&[(thing.look[0]-a.x)/(a.size*2.6),(thing.look[1]-a.y)/(a.size*2.6)];
+      if(guest&&activity==='browse'){
+        a.gaze=age<1.4?(age<.7?-1:1):0;a.back=age>1.4;
+        p={right:[10,-12-round(14*max(0,sin((age-1.4)*2.24)))],bend:1};
+      }
+      if(guest&&activity==='read'){
+        a.gaze=t%2.6<.65?1:0;
+        p={sit:age>.28,bend:2+round(sin(t*2)),left:[-10,-10],right:[10,-10-round(3*max(0,cos(t*2.42)))]};
+      }
       if(thing){p=GuildCurios.pose(thing,age,left,w,...look);a.back=!!p.back;a.gaze=p.back?0:p.gaze||0}
       if(stepping&&gait.hail>0)p.right=[13,-25+round(2*sin(t*13))];
       if(guest&&breaks.has(activity)){
@@ -1064,6 +1089,11 @@ const Atelier = (() => {
         return;
       }
       pixel(grain,()=>{
+      if(activity==='browse'&&guest){
+        if(age>1.75)book(23,-54+25*GuildLife.clamp((age-1.75)/.9),t,.72);
+        return;
+      }
+      if(activity==='read'&&a.walking){pill(12,-42,22,28,ink);r(14,-40,18,24,'#923357');r(16,-39,2,22,gold);r(20,-35,10,3,ivory);return}
       if(mobile&&a.job!==6)carry(a.job,t);
       if(mobile&&a.job===6){
         pill(10,-20,26,11,ink);pill(12,-18,22,7,'#bb6640');r(17,-23,10,6,gold);r(25,-22,6,4,'#a7dd61');
@@ -1076,8 +1106,8 @@ const Atelier = (() => {
       });
       if(guest)return;
       if(k<0&&!a.walking&&!mobile){
-        if(a.state!=='done')bubble(a.state,t);
-        else if(company&&((Math.floor(t/2)+a.slot)%2===0))bubble('done',t);
+        if(a.state!=='done')lit(()=>bubble(a.state,t));
+        else if(company&&((Math.floor(t/2)+a.slot)%2===0))lit(()=>bubble('done',t));
         else{
           r(17,-24,14,12,ink);r(18,-23,11,9,ivory);r(19,-22,9,2,'#784032');
           for(let i=0;i<4;i++)r(28+sin(t*2+i)*3,-30-i*4,2,3,'#ffedc489');
@@ -1146,7 +1176,7 @@ const Atelier = (() => {
   }
   function atlas(t,scene,region){
     const {lerp,clamp}=GuildLife;
-    const phase=t%18, toss=phase>=9&&phase<12;
+    const phase=t%18;
     local(766,526,1,0,()=>{
       const lab=region==='lab',cave=region==='cave';
       const [base,edge,top,trim,lamp]=lab?['#19334c','#43567a','#233d54','#9fc9de',ice]:
@@ -1201,18 +1231,6 @@ const Atelier = (() => {
     });
     meeting(t,scene,region);
     if(!scene.lead||scene.lead.state!=='working'||scene.lead.away)return;
-    const binX=884-18*sin(clamp((phase-8.7)/3)*Math.PI);
-    bot(binX,531,t,'bin',phase>10.3&&phase<11.6);
-    if(toss&&phase<10.4){
-      const p=clamp((phase-9)/1.4);
-      const y=lerp(483,497,p)-82*4*p*(1-p);
-      local(lerp(730,866,p),y,1,p*14,()=>{
-        pill(-5,-5,11,10,ink);pill(-4,-4,9,8,ivory);r(-1,-4,2,5,'#d49c67');r(-3,1,4,1,'#bc7847');
-      });
-    }
-    if(phase>10.4&&phase<11.1)for(let i=0;i<6;i++){
-      const d=(phase-10.4)*26;sparkle(binX+d*cos(i),494-d*Math.abs(sin(i)),gold,2)
-    }
     if(phase>5.3&&phase<7.9){
       const y=438+sin(t*4)*2;light(724,y,20,'#ffd452a0');
       pill(718,y-8,13,13,ink);pill(719,y-7,11,11,gold);pill(723,y-6,5,6,ivory);r(722,y+4,6,4,ink);r(723,y+5,4,1,gold);
@@ -1254,11 +1272,11 @@ const Atelier = (() => {
     g.restore();
     if(covered)g.restore();
   }
-  // Leaves that the gate lets in. Each has its line on the floor too, so people hide them.
+  // Leaves that the gate of the guild lets in. Each has its line on the floor too, so people hide them.
   function gusts(t,region,scene,queue){
-    const p=region==='lab'?['#89e5cc','#9cdd56','#63eeeb','#fbefb2']:
-      region==='cave'?['#c6a4ff','#ff96c5','#ffcc65','#ff8843']:['#fe8136','#ffd452','#ec4942','#ffad38'];
-    const gust=t-scene?.gust;
+    const p=['#fe8136','#ffd452','#ec4942','#ffad38'],gust=t-scene?.gust;
+    // Every other world has a show of its own.
+    if(globalThis.GuildTouch?.own(region))return GuildTouch.show(kit,gust,region,queue);
     if(gust>=0&&gust<6)for(let i=0;i<26;i++){
       const f=(gust-.045*i)/4.8;
       if(f<0||f>1)continue;
@@ -1385,7 +1403,7 @@ const Atelier = (() => {
     g.restore();
   }
   function wildlife(t,view,scene,region){
-    if(view.covers({x:768,y:148}))moons(t,region,GuildLife.clamp((t-(scene?.spin??-10))/3));
+    if(view.covers({x:768,y:148}))lit(()=>moons(t,region,GuildLife.clamp((t-(scene?.spin??-10))/3)));
     // A bookshop cat on the top shelf, with one flicking ear and tail.
     const [cx,cy]=HubWorld.anchors.archive.cat;
     if(view.covers({x:cx,y:cy})){
@@ -1395,17 +1413,7 @@ const Atelier = (() => {
           const b=-25-round(k*8);
           for(const [x,y,w,h] of [[-3,0,3,1],[1,0,3,1],[-4,1,9,3],[-3,4,7,1],[-2,5,5,1],[-1,6,3,1],[0,7,1,1]])r(x-9,b+y,w,h,'#ff87a7');
         }
-        // A cat that is petted stretches by whole pixels.
-        const fur='#ee984c',shine='#ffbd74',shade='#cf7638',stripe='#ad4f38',ear=sin(t*4)>.93?1:0,up=round(3*k);
-        const tail=[...Array(8)].map((_,i)=>[10+i,round(-4+sin(t*3+i*.5)*i*.75)]);
-        for(const [x,y] of tail)r(x,y-1,2,4,ink);
-        pill(-10,-8-up,22,10+up,ink);pill(-9,-7-up,20,8+up,fur);r(-7,-7-up,17,1,shine);r(-8,0,18,1,shade);
-        for(const x of [0,4,8])r(x,-7-up,2,4,stripe);
-        tail.forEach(([x,y],i)=>r(x,y,1,2,i%4<2?fur:stripe));
-        for(const x of [-15,-7]){r(x,-14+ear-up,4,5,ink);r(x+1,-13+ear-up,2,4,fur)}
-        pill(-16,-11-up,14,12+up,ink);pill(-15,-10-up,12,10+up,fur);r(-13,-10-up,8,1,shine);
-        r(-10,-10-up,2,2,stripe);r(-13,-10-up,1,2,stripe);r(-6,-10-up,1,2,stripe);
-        pill(-13,-4-up,8,4+up,ivory);r(-14,-6-up,3,1,ink);r(-8,-6-up,3,1,ink);r(-10,-4-up,2,1,stripe);
+        GuildFauna.cat(kit,0,0,t,k);
       });
     }
   }
@@ -1427,10 +1435,10 @@ const Atelier = (() => {
     });
   }
   // What other modules need to paint people in the same style.
-  const kit={g:()=>g,r,pill,limb,line,circle,light,sparkle,local,grid,tilt,book:(x,y,t,s,c)=>book(x,y,t,s*.5,c),flip:(d,draw)=>d<0?mirror(-1,draw,1):draw()};
+  const kit={hush:()=>hush,g:()=>g,r,pill,limb,line,circle,light,sparkle,local,grid,tilt,book:(x,y,t,s,c)=>book(x,y,t,s*.5,c),flip:(d,draw)=>d<0?mirror(-1,draw,1):draw()};
   function draw(ctx,actors,t,region,view,focus,scene){
     // A frame that failed half-way must not turn the next ones.
-    g=ctx;m=[1,0,0,1,0,0];g.clearRect(0,0,view.w,view.h);
+    g=ctx;m=[1,0,0,1,0,0];hush=null;g.clearRect(0,0,view.w,view.h);
     g.save();g.translate(view.tx,view.ty);g.scale(view.scale,view.scale);
     if(region!=='lab'){
       for(let x of [211,552]){
@@ -1442,30 +1450,48 @@ const Atelier = (() => {
       }
     }
     if(scene?.sky)GuildWeather.animate(g,view,t,scene,region);
+    if(region==='vesper')hush=calm[scene?.sky?.look(t)==='night'?1:0];
     wildlife(t,view,scene,region);
-    GuildFauna.draw(g,view,t,region,scene);
-    if(view.covers({x:1325,y:450}))grid(1325,480,()=>archive(t,actors.find(a=>a.slot===10),actors.find(a=>a.dest?.activity==='read'&&a.slot<6)));
+    GuildFauna.below(kit,view,t,region,scene);
+    if(view.covers({x:1325,y:450}))grid(1325,480,()=>archive(t,actors.find(a=>a.slot===10),actors.find(a=>a.dest?.activity==='read'&&a.slot<6),region));
     const pick=scene?.pick;
-    if(pick)places(t,pick);else threads(actors,focus,t);
+    lit(()=>{if(pick)places(t,pick);else threads(actors,focus,t)});
     const visible=actors.filter(a=>view.covers(a));
     const resting=visible.filter(a=>a.state==='done'&&!a.walking);
     const pair=resting.length>1?[resting[Math.floor(t/5)%resting.length],resting[(Math.floor(t/5)+1)%resting.length]]:[];
     // One order from back to front for people, robots and the furniture that is drawn live.
     const queue=visible.map(a=>[a.y,()=>{
-      if(focus===a.id){
+      if(focus===a.id)lit(()=>{
         grid(a.x,a.y,()=>circle(a.x,a.y,32,9,'#ffcc7136',gold,1));
         light(a.x,a.y-20,54,'#ffdd7e58');
         const v=a.y-85+sin(t*5)*2;
         grid(a.x,v,()=>poly([[a.x-6,v],[a.x+6,v],[a.x,v+6]],gold,ink,1));
-      }
+      });
       const hidden=(!a.pinned||a.away)&&GuildPaths.behind(g,a.x,a.y);
-      if(a.flag!=null)HearthSignals.pennant(kit,a.x+(a.role==='aide'?15:a.pinned?-31:19),a.y-(a.pinned?103:82),a.flag,t);
+      if(a.flag!=null)GuildSignals.pennant(kit,a.x+(a.role==='aide'?15:a.pinned?-31:19),a.y-(a.pinned?103:82),a.flag,t);
+      const reading=a.dest?.activity==='read'&&!a.walking;
+      if(reading)grid(a.x,a.y,()=>{
+        pill(a.x-14,a.y-24,29,28,ink);pill(a.x-12,a.y-22,25,25,'#904236');
+        r(a.x-10,a.y-21,21,2,gold);pill(a.x-10,a.y-17,21,17,'#286052');
+      });
       drawActor(a,t,pair.includes(a),scene,region);
       if(hidden)g.restore();
+      if(reading)grid(a.x,a.y,()=>{
+        const u=GuildLife.clamp((t-a.gait.here)*2),reach=a.dest.desk?19:24;
+        for(const s of [-1,1]){
+          const x=a.x+s*13,y=a.y-11+round((reach-7)*u);
+          line(x,a.y-12,x+s*2,y,ink,6);line(x,a.y-12,x+s*2,y,'#985646',4);
+          pill(x+s*2-2,y,5,4,'#ffce91');
+        }
+        book(a.x-1,a.y-12+reach*u,t,.86);
+      });
     }]);
     for(const a of actors)if(a.vacant!=null&&!(a.job===6&&a.slot===8)){
       const [x,y]=post(a);if(view.covers({x,y}))queue.push([y-1,()=>drawProcess(a,t)]);
     }
+    // Fires and clocks belong to the room, its painter has already given them their light.
+    const from=queue.length;GuildMotion.enqueue(queue,kit,view,t,region);
+    for(const one of queue.slice(from)){const show=one[1];one[1]=()=>lit(show)}
     // A preview of the agent stands where nobody else does.
     if(pick?.agent&&pick.spot>=0){
       const [x,y]=HubWorld.spots[pick.spot],busy=actors.some(a=>!a.walking&&Math.hypot(a.x-x,a.y-y)<34);
@@ -1474,26 +1500,24 @@ const Atelier = (() => {
     if(view.covers({x:210,y:645}))queue.push([692,()=>grid(210,650,()=>kitchen(t,actors.find(a=>a.slot===8&&a.state==='working')))]);
     if(scene){
       if(globalThis.GuildTrophies&&view.covers({x:1066,y:380}))queue.push([404.5,()=>GuildTrophies.shelf(kit,scene,t,region,actors)]);
-      if(view.covers({x:768,y:500}))queue.push([526,()=>grid(766,540,()=>atlas(t,scene,region))]);
+      if(view.covers({x:768,y:500}))queue.push([526,()=>lit(()=>grid(766,540,()=>atlas(t,scene,region)))]);
       if(view.covers({x:662,y:440}))queue.push([470.5,()=>grid(662,440,()=>GuildCurios.board(kit,t,scene,region,hairs))]);
-      if(view.covers(scene.waiter))queue.push([scene.waiter.y,()=>bot(scene.waiter.x,scene.waiter.y,t,'serve',!!scene.delivery)]);
+      GuildService.layers(kit,scene,actors,t,region,view,queue);
     }
     if(scene?.folk)queue.push(...GuildFolk.layers(kit,scene,t,region,view));
     if(globalThis.GuildVillage)queue.push(...GuildVillage.layers(kit,scene,t,region,view));
+    if(globalThis.GuildFleet)for(const [y,show] of GuildFleet.layers(view,t,region,scene?.sky))queue.push([y,()=>show(g)]);
+    queue.push(...GuildFauna.layers(kit,scene,t,region,view));
     // Loose leaves take their place among people and furniture by the line they fall to.
     const plants=scene?.sky?.plants;
     if(plants)for(const leaf of GuildGrove.petals(t,plants,GuildWeather.wind,HubWorld.anchors))
-      if(view.covers(leaf))queue.push([leaf.ground,()=>petal(leaf)]);
+      if(view.covers(leaf))queue.push([leaf.ground,()=>lit(()=>petal(leaf))]);
     gusts(t,region,scene,queue);
     for(const [,show] of queue.sort((a,b)=>a[0]-b[0]))show();
+    GuildFauna.above(kit,view,t,region,scene);
     if(scene){
       courier(scene,t,actors);
       globalThis.GuildTrophies?.prize(kit,scene,t);
-      const tea=scene.refreshment;
-      if(tea){
-        const p=GuildLife.clamp((t-tea.at)/.9);
-        cup(GuildLife.lerp(tea.from,tea.x,p),GuildLife.lerp(550,tea.y,p)-35*sin(Math.PI*p),t);
-      }
       if(scene.crash)grid(scene.crash.x,scene.crash.y,()=>incident(scene,t));
     }
     autumn(t,view,region,scene);
@@ -1505,6 +1529,8 @@ const Atelier = (() => {
         line(-9,-6,0,1,'#a25a42',1.5);line(0,1,9,-6,'#a25a42',1.5);r(-2,0,5,4,'#e75640');
       });
     }
+    hush=null;
+    if(scene?.hot)globalThis.GuildTouch?.aim(kit,scene.hot,t,region);
     g.restore();
   }
   return {advance,draw,portrait,post};

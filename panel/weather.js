@@ -17,10 +17,11 @@ globalThis.GuildWeather=(()=>{
   const noon={dusk:130,rain:1440,night:640,dawn:1056,day:1440}; // where a light chosen by hand stops the sky
   // The light of the hour on something small that moves outdoors. Lamps near it warm it up again.
   const hour={dusk:[1,.96,.93],rain:[.66,.74,.86],night:[.38,.44,.72],dawn:[.9,.88,.99],day:[1,1,1]},shades=new Map();
-  function tint(sky,t,x,y,keep=0){
+  // low darkens everything alike, for a map that is darker than its hour.
+  function tint(sky,t,x,y,keep=0,low=1){
     if(!sky?.weight)return null;
     const c=[0,0,0];for(const k in hour){const w=sky.weight(k,t);if(w)for(let i=0;i<3;i++)c[i]+=w*hour[k][i]}
-    const l=max(keep,(HubWorld.lightAt?.(x,y)||0)*.85),key=c.map((v,i)=>round(min(1,v+(1-v)*l*[1,.86,.62][i])*16));
+    const l=max(keep,(HubWorld.lightAt?.(x,y)||0)*.85),key=c.map((v,i)=>round(min(1,v+(1-v)*l*[1,.86,.62][i])*low*16));
     if(key.every(v=>v>=15))return null;
     const id=key.join();let known=shades.get(id);
     if(!known&&shades.size>240)shades.clear();
@@ -335,7 +336,7 @@ globalThis.GuildWeather=(()=>{
       this.lay(g,'aside',v,t,show);
       if(edge<v.h)this.lay(g,'reef',v,t,show);
       // The settlement stays the brightest place: the land grows a little darker with the distance.
-      const dusk=(x,y,X,Y,a,b,w,q)=>{if(w<2||q<2)return;const f=g.createLinearGradient(x,y,X,Y);f.addColorStop(0,'#120c2600');f.addColorStop(1,'#120c2662');g.fillStyle=f;g.fillRect(a,b,w,q)};
+      const dusk=(x,y,X,Y,a,b,w,q)=>{if(w<2||q<2)return;const f=g.createLinearGradient(x,y,X,Y);const c=this.region==='vesper'?'#07080b':'#120c26';f.addColorStop(0,c+'00');f.addColorStop(1,c+'62');g.fillStyle=f;g.fillRect(a,b,w,q)};
       dusk(left,0,left-1100*s,0,0,0,left,v.h);dusk(right,0,right+1100*s,0,right,0,v.w-right,v.h);
       const low=v.ty+(H+south)*s,top=v.ty-north*s;dusk(0,low,0,low+1100*s,0,low,v.w,v.h-low);dusk(0,top,0,top-1100*s,0,0,v.w,top);
       g.restore();
@@ -348,7 +349,7 @@ globalThis.GuildWeather=(()=>{
         k.imageSmoothingEnabled=true;const tiny=canvas(1,1),q=tiny.getContext('2d');q.imageSmoothingEnabled=true;
         for(let w=map.width>>1,from=map;w>=n;w>>=2){const o=canvas(w,max(m,round(w*.75)));o.getContext('2d').drawImage(from,0,0,o.width,o.height);if(from!==map)wipe(from);from=o;if(w>>2<n){k.drawImage(o,0,0,n,m);q.drawImage(o,0,0,1,1);wipe(o)}}
         // One tone for the whole haze, with a trace of what stands at each edge.
-        k.globalAlpha=.6;k.drawImage(tiny,0,0,n,m);k.globalAlpha=1;k.fillStyle='#17112b59';k.fillRect(0,0,n,m);
+        k.globalAlpha=.6;k.drawImage(tiny,0,0,n,m);k.globalAlpha=1;k.fillStyle=this.region==='vesper'?'#0c0d1159':'#17112b59';k.fillRect(0,0,n,m);
       }
       const x=[0,v.tx,v.tx+W,v.w],y=[0,v.ty,v.ty+H,v.h],smooth=g.imageSmoothingEnabled;g.imageSmoothingEnabled=true;
       for(let j=0;j<3;j++)for(let i=0;i<3;i++){
@@ -360,7 +361,7 @@ globalThis.GuildWeather=(()=>{
     solid(){const c=HubWorld.crest(),to=new Uint32Array(c.length);for(let i=0;i<c.length;i++)if(!c[i])to[i]=0xff000000;return to}
     // The sun and the moon go round once in a cycle and set behind the peaks.
     orbs(g,v,t){
-      if(this.region==='cave')return;
+      if(this.region==='cave'||this.region==='vesper')return;
       const s=v.scale,[dx,dy]=this.drift('sky',v),both=this.from===this.mood?[[this.mood,1]]:[[this.from,1-this.mix(t)],[this.mood,this.mix(t)]];
       const at=(a,span,clock)=>{const p=((clock-a)%CYCLE+CYCLE)%CYCLE/span;return p>1?null:[150+1240*p,-70-290*sin(PI*p)]};
       const sheet=orbs();let sun=0,moon=0,where=this.mode==='auto'?this.clock(t):0;
@@ -424,12 +425,13 @@ globalThis.GuildWeather=(()=>{
       const flow=wind(x,t),s=sin(angle+t*1.85),dx=(flow*.22+s*.06)*n*(k==='pennant'?.34:1);
       if(k==='reed'){
         const tip=x+dx*1.6;
-        line(g,x,y,tip,y-n,'#789648',1.4);box(g,tip-1,y-n-5,3,7,'#9b593b');box(g,tip,y-n-5,1,5,'#f7bd62');
-        line(g,x,y,x-5+dx,y-7,'#acaf56',1.4);
+        const [stem,husk,seed,blade]=region==='vesper'?['#3f4644','#3d302a','#8f7f69','#59605c']:['#789648','#9b593b','#f7bd62','#acaf56'];
+        line(g,x,y,tip,y-n,stem,1.4);box(g,tip-1,y-n-5,3,7,husk);box(g,tip,y-n-5,1,5,seed);
+        line(g,x,y,x-5+dx,y-7,blade,1.4);
       }else if(k==='pennant'){
         for(let j=0;j<n;j++){
           const a=round(7*min(1,(n-j)/9)),u=x+(dx+2*sin(t*3+angle+j*.25))*j/n;
-          box(g,u-a,y+j,a*2+1,1,'#641936');box(g,u-a+1,y+j,max(1,a*2-2),1,region==='guild'?'#b63843':'#643498');
+          box(g,u-a,y+j,a*2+1,1,region==='vesper'?'#250a0e':'#641936');box(g,u-a+1,y+j,max(1,a*2-2),1,region==='guild'?'#b63843':region==='vesper'?'#7a1a22':'#643498');
           if(j===3||j===n-9)box(g,u-a,y+j,a*2,1,spark);
           if(j>6&&j<16)box(g,u-1,y+j,3,1,brass);
         }
@@ -465,12 +467,36 @@ globalThis.GuildWeather=(()=>{
     }
     g.globalAlpha=1;
   }
-  function ripple(g,t,v,anchors,rain,night){
+  function ripple(g,t,v,anchors,rain,night,sky){
     const river=anchors.riverAt||(()=>[977,1067]);
     if(v.covers({x:v.x,y:1020})){
       // Piers, bridges and boats stand above the water: no ring or glitter crosses them.
       g.save();
       if(anchors.openWater){g.beginPath();anchors.openWater(g);g.clip('evenodd')}
+      // Surface currents move fastest in the centre. Follow both banks and
+      // break the streaks into little crests, leaving the sea untouched.
+      for(let i=0;i<165;i++){
+        const lane=.09+.82*((i*47)%163)/163,speed=9+15*sin(lane*3.14159);
+        const x=(i*193+t*speed+13*sin(i))%1536,[lo,hi]=river(x);
+        const y=lo+(hi-lo)*lane+1.6*sin(t*2+i);
+        if(!v.covers({x,y})||abs(x-768)<54||abs(x-174)<54||abs(x-1362)<54)continue;
+        const pulse=sin(t*1.7+i*3.73);
+        if(pulse<-.6)continue;
+        const w=round(7+5*pulse),c=night>.5?'#a1d6fe72':'#b3ffef85';
+        box(g,x-w,y+1,w+3,1,'#07325d55');
+        box(g,x-w,y,w,1,c);box(g,x,y-1,3,1,c);
+        if(pulse>.3)box(g,x-5,y+3,4,1,'#defaff78');
+      }
+      for(const [x,y,id] of anchors.sites.float||[]){
+        if(!v.covers({x,y}))continue;
+        const color=['#ffb64f','#fa91db','#6aebff'][id],low=river(x)[1];
+        for(let i=0;i<6;i++){
+          const u=(t*.74+x*.03+i/6)%1,b=y+4+u*18;
+          if(b>=low-1)continue;
+          const w=round(10-7*u+sin(t*4+i)*2),dx=sin(t*3+x+i*2)*2+u*3;
+          box(g,x+dx-w/2,b,w,1,color+(u<.32?'ca':u<.65?'80':'46'));
+        }
+      }
       for(let i=0;i<105;i++){
         const x=(i*191+23+sin(t+i)*3)%1536;
         if(abs(x-768)<47||abs(x-174)<47||abs(x-1362)<47)continue;
@@ -490,13 +516,7 @@ globalThis.GuildWeather=(()=>{
       const phase=(t+2)%16,x=1174,y=1050;
       if(phase<1.1){
         const u=phase/1.1;
-        // Turned pixel by pixel: every point looks up its place on the fish at rest.
-        const q=Math.atan(2.1*(u*2-1)),c=cos(q),s=sin(q),X=round(x+61*u),Y=round(y-130*u*(1-u));
-        for(let j=-11;j<12;j++)for(let i=-11;i<12;i++){
-          const a=floor(i*c+j*s+.5),b=floor(j*c-i*s+.5),on=(x,y,w,h)=>a>=x&&a<x+w&&b>=y&&b<y+h;
-          const k=on(-10,-3,4,6)?'#ec6f48':on(4,-2,2,2)?outline:on(-7,-2,9,3)?'#ffe8a5':on(-5,-3,12,6)?'#f6a543':null;
-          if(k)box(g,X+i,Y+j,1,1,k);
-        }
+        globalThis.GuildFauna?.leap(g,x+61*u,y-130*u*(1-u),Math.atan(2.1*(u*2-1)),t,sky);
       }
       if(phase<1.35)ring(g,x,y,phase/1.35,20);
       if(phase>1.1&&phase<2.4)ring(g,x+61,y,(phase-1.1)/1.3,23);
@@ -567,25 +587,22 @@ globalThis.GuildWeather=(()=>{
   let sheet;
   // A boat on the lake. It is painted on a sheet of its own, from which the islands in front take their share,
   // so a sail passes behind the crowns and never over them.
-  function sail(g,sky,x,y,p,show,night,isles){
-    const c=sheet||=canvas(72,64),b=c.getContext('2d'),X=round(x),Y=round(y),[cloth,stripe]=p;
-    b.globalCompositeOperation='source-over';b.clearRect(0,0,72,64);b.save();b.translate(34,48);
-    box(b,-17,2,36,2,'#0c1c3880');box(b,-16,-4,33,5,outline);box(b,-15,-5,31,4,'#8a4a34');box(b,-15,-5,31,1,'#e0955c');box(b,-13,-1,27,2,'#5d2f33');
-    box(b,-1,-34,2,30,'#5d3a33');for(let j=0;j<26;j++){const w=round(3+j*.62);box(b,2,-33+j,w,1,j%7<2?stripe:cream);box(b,-3-round(w*.55),-29+round(j*.9),round(w*.55),1,cloth)}
-    if(night>.02){b.globalAlpha=night*.62;b.globalCompositeOperation='source-atop';box(b,-34,-48,72,64,'#16204c');b.globalAlpha=1;b.globalCompositeOperation='source-over'}
-    box(b,14,-11,3,5,spark);b.restore();
-    const reef=sky.land.reef?.now,[ox,oy]=HubWorld.extent('reef');let lamp=1;
+  const passing=[0,1400,2,1];
+  function sail(g,sky,x,y,t,region,show,isles,i){
+    if(!globalThis.GuildFleet)return;
+    const c=sheet||=canvas(192,112),b=c.getContext('2d'),X=round(x),Y=round(y);
+    b.globalAlpha=1;b.globalCompositeOperation='source-over';b.clearRect(0,0,192,112);b.save();b.translate(96-X,80-Y);
+    GuildFleet.draw(b,passing,t,sky,region,'reef',1,{x:X,y:Y,roll:sin(t*.83+i*2)+.4*sin(t*1.9+i),turn:-1,go:1});b.restore();
+    const reef=sky.land.reef?.now,[ox,oy]=HubWorld.extent('reef');
     if(reef){
-      b.globalCompositeOperation='destination-out';
-      for(const [u,w,r] of isles)if(w>Y&&abs(u-X)<r*1.25+40){
-        const l=max(X-34,round(u-r*1.25)),e=min(X+38,round(u+r*1.25));if(e<=l)continue;
-        b.drawImage(reef,l-ox,Y-48-oy,e-l,64,l-X+34,0,e-l,64);if(X+15>l&&X+15<e)lamp=.35;
+      b.globalAlpha=1;b.globalCompositeOperation='destination-out';
+      for(const [u,w,r] of isles)if(w>Y&&abs(u-X)<r*1.25+96){
+        const l=max(X-96,round(u-r*1.25)),e=min(X+96,round(u+r*1.25));if(e<=l)continue;
+        b.drawImage(reef,l-ox,Y-80-oy,e-l,112,l-X+96,0,e-l,112);
       }
       b.globalCompositeOperation='source-over';
     }
-    g.globalAlpha=show;g.drawImage(c,X-34,Y-48);g.globalAlpha=1;
-    feather(g,X+15,Y-9,18,16,'#ffb44f',show*lamp*(.25+.35*night));
-    for(let j=1;j<5;j++){g.globalAlpha=show*.5*(1-j/5);box(g,X-16-j*9,Y+3+j,7,1,'#dbffff')}g.globalAlpha=1;
+    g.globalAlpha=show;g.drawImage(c,X-96,Y-80);g.globalAlpha=1;
   }
   // The automatic lighthouse. Two warm beams of a clockwork lamp, three coloured ones from the
   // crystal, or a narrow searchlight that leaves a fading trail. It wakes with the dark or the
@@ -664,12 +681,14 @@ globalThis.GuildWeather=(()=>{
     const L=min(0,x0),R=max(W,x1),span=R-L,every=(from,step,fn)=>{for(let n=floor((L-from)/step);from+n*step<R;n++)fn(from+n*step,n)};
     // A strip and all of its repeats, each in its own coordinates.
     const own=(name,fn)=>{
-      const o=HubWorld.strip(name)?.own;if(!o||!sky.land[name])return;const [ox,oy]=HubWorld.extent(name);
+      const o=HubWorld.strip(name)?.own;if(!o||!sky.land[name])return;o.name=name;const [ox,oy]=HubWorld.extent(name);
       for(const [x,y] of sky.tiles(name,v)){g.save();g.translate(x-ox,y-oy);fn(o,v.tx+(x-ox)*v.scale);g.restore()}
     };
     const live=(o,left)=>{
       const seen=x=>{const u=left+x*v.scale;return u>-60&&u<v.w+60};
       for(const [x,y,s] of o.smoke)if(seen(x))for(let j=0;j<4;j++){const p=(t*.22+j*.25+x*.01)%1;feather(g,x+sin(t+p*6+x)*3+wind(x,t)*p*10,y-p*30*s,4+p*9*s,4+8*s,'#fff3ce',show*.34*(1-p))}
+      const l=sky.land[o.name],here=show*(l?.fresh&&!l.old?sky.phase(l,t):1); // a boat waits for its water
+      for(const site of o.sites?.boat||[])if(seen(site[0]))globalThis.GuildFleet?.draw(g,site,t,sky,region,o.name,here);
       for(const [x,y,r,c,kind] of o.lamps)if(seen(x))feather(g,x,y,r*.7,r*.7,kind==='screen'?'#55faff':kind==='crystal'?'#d39aff':'#ff992d',show*(.16+.14*night+.05*sin(t*2.3+x)));
     };
     const field=(x,y,w,h,fn)=>{if(w<=0||h<=0)return;g.save();g.beginPath();g.rect(x,y,w,h);g.clip();fn();g.restore()};
@@ -686,7 +705,7 @@ globalThis.GuildWeather=(()=>{
       }else{
         const n=min(9,round(4*span/W));
         for(let i=0;i<n;i++){ // low clouds pass in front of the peaks
-          const n=70+i%4*18,x=L+((t*(3.2+i%4*.9)+i*470)%(span+300))-150,y=-210+i%4*46+sin(i*5)*20,c=night>.5?'#8d9fd8':rain>.5?'#aab6c6':sky.weight('day',t)>.5?'#ffffff':'#ffe0cf';
+          const n=70+i%4*18,x=L+((t*(3.2+i%4*.9)+i*470)%(span+300))-150,y=-210+i%4*46+sin(i*5)*20,c=region==='vesper'?'#8a8f98':night>.5?'#8d9fd8':rain>.5?'#aab6c6':sky.weight('day',t)>.5?'#ffffff':'#ffe0cf';
           for(let j=0;j<5;j++)feather(g,x+(j-2)*n*.42,y+abs(j-2)*4,n*.42,15-abs(j-2)*3,c,show*(.5-.16*night));
         }
         if(light>.3)for(let f=0;f<2;f++){ // two skeins of birds
@@ -729,7 +748,7 @@ globalThis.GuildWeather=(()=>{
       own('reef',(o,left)=>{
         for(let i=0;i<2;i++){ // two boats on the same way, half a lap apart
           const p=(t*.0034+i*.5+.18)%1,x=-HALF+2*W*p,u=left+x*v.scale;if(u<-60||u>v.w+60)continue;
-          sail(g,sky,x,H+fairway(x)+sin(t*1.1+i*2)*1.4,lab?['#d9f3ee','#7fe6e6']:cave?['#e6cdf6','#e59bff']:['#f3d9a8','#e8674f'],show*min(1,p*30,(1-p)*30),night,o.sites.isle||[]);
+          sail(g,sky,x,H+fairway(x)+sin(t*1.1+i*2)*1.4,t,region,show*min(1,p*30,(1-p)*30),o.sites.isle||[],i);
         }
         live(o,left);
         for(const [x,y,n] of o.sites.beacon||[]){
@@ -742,7 +761,39 @@ globalThis.GuildWeather=(()=>{
       const cells=(a,b,c,d)=>{if(c>a&&d>b)field(a,b,c-a,d-b,()=>{for(let i=floor(a/280);i*280<c;i++)rainLines(g,t+(i&7)*.42,i*280,b,280,d-b,round(30*max(1,(d-b)/400)),rain*show*.5,.18*wind(i*280,t))})};
       cells(L,max(y0,-900),R,0);cells(L,H,R,min(y1,H+900));if(wide){cells(L,max(0,y0),0,min(H,y1));cells(W,max(0,y0),R,min(H,y1))}
     }
+    // The banks over the map go on beyond each of its edges.
+    if(region==='vesper')for(const [a,b,c,d] of [[L,y0,R,min(0,y1)],[L,max(H,y0),R,y1],...(wide?[[L,max(0,y0),0,min(H,y1)],[W,max(0,y0),R,min(H,y1)]]:[])])field(a,b,c-a,d-b,()=>mist(g,t,a,b,c,d,sky,show));
     });
+  }
+  // The fog of Vesper never lifts. Banks of it drift slowly one over another, in flat steps of two
+  // map pixels, like everything that is painted here. People walk in front of it.
+  const banks=[ // y, speed, density
+    [-330,1.9,.75],[-210,-2.6,.85],[-96,3.1,1],[0,-3.8,1],[96,2.7,1],[176,-2.2,.62],[300,1.6,.4],[420,-2.1,.4],[560,2.3,.44],[660,-1.8,.5],
+    [752,3.3,1],[836,-4.1,1],[930,4.6,1],[1010,-3.4,1],[1096,2.8,.95],[1190,-3.1,.9],[1290,3.6,.9],[1400,-2.4,.8],[1520,2.9,.75],[1650,-2.2,.7]];
+  const tones={dusk:'#7f848d',rain:'#6d757e',night:'#434751',dawn:'#9a9b9e',day:'#a9adb1'},tiles=new Map(),TW=768,TH=96,FOG=[0,20,40,61,83,106,130,154];
+  function bank(mood){
+    let c=tiles.get(mood);if(c)return c;
+    const n=parseInt(tones[mood].slice(1),16),rgb=(n&255)<<16|n&0xff00|n>>16,px=new Uint32Array(TW*TH);
+    // Long streaks: the noise is four times as wide as it is high, and closes into a ring.
+    const cell=(x,y,k,s)=>{const m=TW/k,X=floor(x/k),v=y/k*4,Y=floor(v),u=ease(x/k-X),w=ease(v-Y),q=(a,b)=>chance((a%m)*57+b*131+s);return (q(X,Y)*(1-u)+q(X+1,Y)*u)*(1-w)+(q(X,Y+1)*(1-u)+q(X+1,Y+1)*u)*w};
+    for(let y=0;y<TH;y++){const fade=sin((y+.5)/TH*PI);for(let x=0;x<TW;x++){
+      const d=cell(x,y,128,3)*.46+cell(x,y,64,7)*.3+cell(x,y,32,11)*.17+cell(x,y,16,5)*.07,k=round(clip((d-.24)*2)*fade*7.4+(chance((x>>2)*31+y*7)-.5)*.3);
+      if(k>0)px[y*TW+x]=(FOG[min(7,k)]<<24|rgb)>>>0;
+    }}
+    tiles.set(mood,c=pour(px,TW,TH));return c;
+  }
+  function mist(g,t,x0,y0,x1,y1,sky,show){
+    if(x1<=x0||y1<=y0)return;
+    const soft=g.imageSmoothingEnabled;g.imageSmoothingEnabled=false;
+    for(const [mood,w] of sky.from===sky.mood?[[sky.mood,1]]:[[sky.from,1-sky.mix(t)],[sky.mood,sky.mix(t)]]){
+      if(w<.02)continue;const c=bank(mood),wide=TW*2,high=TH*2;
+      for(const [y,speed,k] of banks){
+        if(y>y1||y+high<y0)continue;
+        const X=round(t*speed+y*3.7);g.globalAlpha=k*w*show;
+        for(let i=floor((x0-X)/wide);X+i*wide<x1;i++)g.drawImage(c,X+i*wide,y,wide,high);
+      }
+    }
+    g.globalAlpha=1;g.imageSmoothingEnabled=soft;
   }
   function animate(g,v,t,scene,region){
     const sky=scene?.sky;
@@ -754,9 +805,9 @@ globalThis.GuildWeather=(()=>{
     const x=max(0,x0),y=max(0,y0),w=min(1536,x1)-x,h=min(1152,y1)-y;
     if((v.reach>.05||beyondMap(v))&&sky.unfold!==undefined){sky.hover(g,v,t,true);beyond(g,v,t,sky,region,scene)}
     g.save();g.beginPath();g.rect(0,0,1536,1152);g.clip();
-    ripple(g,t,v,a,rain,night);falls(g,v,t,a);
+    ripple(g,t,v,a,rain,night,sky);falls(g,v,t,a);
     const seen=(u,b,r,d)=>u<x+w&&u+r>x&&b<y+h&&b+d>y,day=sky.weight('day',t),dawn=sky.weight('dawn',t);
-    const sun=region==='cave'?0:max(0,1-min(1,rain+night)-dawn*.45),plants=sky.foliage(t);
+    const sun=region==='cave'||region==='vesper'?0:max(0,1-min(1,rain+night)-dawn*.45),plants=sky.foliage(t);
     // From far away a crown moves by less than a pixel, so the painted map is enough.
     if(plants&&v.scale>.72){
       GuildGrove.grass(g,t,plants,wind,box,seen);
@@ -764,8 +815,25 @@ globalThis.GuildWeather=(()=>{
       if(sun>.05)GuildGrove.dapple(g,v,t,plants,wind,box,seen,sun,region);
       GuildGrove.beams(g,v,t,plants,seen,sun,region==='cave'?0:night,region);
     }
-    gate(g,t,v,a,rain,night,region);
-    for(const [u,b,r,d] of a.mist||[]){
+    if(region!=='vesper')gate(g,t,v,a,rain,night,region);
+    else{
+      // Gaslight in the west and east streets. Bats bank over the roof lines.
+      for(const x of [50,1164])for(let i=0;i<8;i++){
+        const u=x+46*i;
+        if(seen(u-20,250,40,48))feather(g,u,279,21,25,'#ff8844',.14+.05*sin(5*t+i*7));
+      }
+      if(seen(693,294,150,104))feather(g,768,342,69,49,'#f53b54',.15+.05*sin(t*1.6));
+      for(let i=0;i<12;i++){
+        const u=(i%2?1076:8)+((t*34+floor(i/2)*36)%640)-95;
+        const b=46+31*sin(t*.68+i)+i%3*14;
+        if(!seen(u-10,b-8,20,16)||u>468&&u<1068)continue;
+        const f=sin(10*t+i)*5;
+        box(g,u-1,b-1,3,4,'#100d20');
+        for(const s of [-1,1])for(let j=1;j<=7;j++)box(g,u+s*j,b+round(f*j/7)-round(2*sin(j*.45)),1,j<=4?3:2,'#100d20');
+      }
+    }
+    if(region==='vesper')mist(g,t,x,y,x+w,y+h,sky,1);
+    else for(const [u,b,r,d] of a.mist||[]){
       if(b+d<y||b>y+h||u>x+w||u+r<x)continue;
       for(let j=0;j<4;j++){
         const s=u+r*(.15+j*.22)+sin(.24*t+j)*25+clip((v.x-u)/600)*7;
@@ -796,12 +864,10 @@ globalThis.GuildWeather=(()=>{
       const wave=sin(t*3+u)*.06+.026*sin(t*7+u);
       const size=min(43,max(13,(r||27)*.84));
       if(glows++<12)feather(g,u,b,size,size,kind==='screen'?'#55faff':kind==='crystal'?'#d39aff':'#ff992d',.125+.04*night+wave*.6);
-      if(kind==='flame'||kind==='candle'){
-        const k=kind==='flame'?4:1,dx=wind(u,t);
-        for(let j=0;j<k;j++){
-          const dy=abs(sin(t*5+j*3.4+u)),ax=u+(j-(k-1)*.5)*4;
-          box(g,ax+dx,b-2-k*dy,2,k+2,brass);box(g,ax,b-k*dy,1,k+1,cream);
-        }
+      if(kind==='candle'){
+        const tip=round(sin(t*8+u)+wind(u,t)*.5);
+        box(g,u+tip,b-3-abs(tip),1,2,brass);
+        box(g,u-1,b-1,2,2,cream);
       }
     }
     for(const [u,b,s] of a.smoke||[])if(v.covers({x:u,y:b})){
@@ -817,32 +883,8 @@ globalThis.GuildWeather=(()=>{
     // Panes and lamps breathe a little warmth into the room.
     if(region!=='lab')for(const [u,b,r,d] of a.windows||[])if(seen(u-20,b,r+40,d+50))
       feather(g,u+r/2,b+d*.8,r*1.25,d*1.2,'#ffb65c',.12+.07*night+.02*sin(t*.9+u));
-    let count=0;
-    for(const [u,b,k] of a.perch||[]){
-      if(!v.covers({x:u,y:b})||++count>3)continue;
-      if(k==='moth'){
-        const dx=u+sin(t*1.9+u)*11,dy=b+cos(t*3.8)*5;
-        for(const dir of [-1,1])box(g,dx+dir*3*sin(t*17),dy,2,3,cream);
-        continue;
-      }
-      const owl=k==='owl',p=(t+u*.29)%21;
-      if((owl&&night<.35)||(!owl&&night>.6)||p>17)continue;
-      const flight=p<2||p>15;
-      const side=p<2?-1:1,d=max(0,abs(p-8.5)-6.5)/2;
-      const yy=flight?-d*72-7*sin(p*4):p<4?-5*abs(sin(p*Math.PI*2)):0;
-      g.save();g.translate(u+side*d*98,b+yy);
-      if(!flight&&p>10)g.scale(-1,1);
-      box(g,-3,-2,6,2,brass);box(g,-6,-9,12,8,outline);
-      box(g,-5,-8,10,6,owl?'#ad714f':'#5baab7');box(g,-3,-6,7,4,cream);
-      box(g,-9,-6,4,3,outline);box(g,-6,-7,6,4,'#344069');
-      if(flight)box(g,-6,-10+sin(t*26)*6,7,8,'#697eba');
-      if(owl){box(g,-7,-15,14,9,outline);box(g,-7,-17,3,3,outline);box(g,4,-17,3,3,outline);
-        for(const a of [-4,1])box(g,a,-12,3,sin(t*2)>.9?1:3,spark);
-        box(g,-1,-9,2,2,brass);
-      }else{box(g,0,-13,7,8,outline);box(g,1,-12,5,5,'#6edbd5');box(g,4,-11,2,2,outline);box(g,6,-9,3,2,spark)}
-      g.restore();
-    }
+    (a.perch||[]).filter(([x,y])=>v.covers({x,y})).slice(0,3).forEach((at,i)=>globalThis.GuildFauna?.perch(g,v,t,at,i,night,region,sky));
     g.restore();
   }
-  return {tint,dye,Sky,wind,names,animate,plan,CYCLE};
+  return {tint,dye,feather,Sky,wind,names,animate,plan,fairway,CYCLE};
 })();

@@ -2,7 +2,7 @@ import {assert,test} from 'orca/testing'
 import './model.js'
 import './shift.js'
 
-const shift=(globalThis as any).HearthShift
+const shift=(globalThis as any).GuildShift
 const MIN=60000,HOUR=3600000,DAY=24*HOUR
 
 test('Note records state changes only, bounds stateStartedAt, throttles idle at updates and keeps data private',()=>{

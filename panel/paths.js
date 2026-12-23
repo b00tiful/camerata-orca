@@ -33,7 +33,17 @@ globalThis.GuildPaths=(()=>{
   }
   function clear(m,x,y,X,Y,limit){
     const n=max(1,Math.ceil(hypot(X-x,Y-y)));
-    for(let i=0;i<=n;i++){const v=m.cost[cell(m,x+(X-x)*i/n,y+(Y-y)*i/n)];if(!v||v>limit)return false}
+    let prev=cell(m,x,y);
+    for(let i=0;i<=n;i++){
+      const k=cell(m,x+(X-x)*i/n,y+(Y-y)*i/n),v=m.cost[k];
+      if(!v||v>limit)return false;
+      // Wheels cannot clip either corner when a sample crosses two grid edges.
+      if(m.wheels&&abs(k-prev)>1&&abs(k-prev)!==m.w){
+        const dx=k%m.w-prev%m.w;
+        if(m.cost[prev+dx]!==1||m.cost[k-dx]!==1)return false;
+      }
+      prev=k;
+    }
     return true;
   }
   function search(m,from,to){

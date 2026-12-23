@@ -18,16 +18,38 @@ globalThis.GuildLife=(()=>{
   // Agents with the same number modulo four share a phase and take their breaks one by one,
   // so a seat never has two guests.
   const own=[['globe'],['warm','polish'],['book'],['gaze','globe'],['warm']];
+  // Pause at the shelf only after arriving. The same visit keeps its desk
+  // through route recalculations and changes of animation speed.
+  function library(a,t,key,index,crowd){
+    const gait=GuildPaths.gait(a),archive=HubWorld.anchors.archive;
+    if(gait.visitKey!==key||gait.library!==archive){
+      gait.library=archive;gait.visitKey=key;
+      const desks=HubWorld.anchors.sites.readdesk;
+      const available=j=>!crowd?.some(b=>b!==a&&b.dest?.desk===j);
+      if(!available(index)&&!available(1-index))return {x:1006,y:752,activity:'notes'};
+      const desk=available(index)?index:1-index;
+      const [x,y]=desks[desk];
+      const stop=archive.stops.find(([u,v])=>desk?u<1200&&v>500:u>1450&&v>550);
+      const [u,v]=GuildPaths.settle(stop[0],stop[1]);
+      gait.shelf={x:u,y:v,activity:'browse',desk};
+      gait.seat={x:x+(desk?0:21),y:y-(desk?34:39),activity:'read',desk};
+      gait.chosen=false;
+    }
+    if(a.dest===gait.shelf&&!a.walking&&t-gait.here>2.8)gait.chosen=true;
+    return gait.chosen?gait.seat:gait.shelf;
+  }
   function outing(a,t,crowd){
     const i=a.slot,u=t-15*(i%4)+360,n=Math.floor(u/60),p=u-60*n-8-20*dice(i,n,1);
     if(p<0||t<6)return;
     if(n%6===Math.floor(i/4)){
       const stay=20+5*dice(i,n,2),aside=14*(dice(i,n,3)-.5),turn=Math.floor(n/6);
       if(p>=stay)return;
+      const choice=(i+turn)%4;
+      if(choice===0||choice===3&&dice(i%4,turn,4)>=.5)return library(a,t,'break'+n,choice===0?1:0,crowd);
       return [
-        {x:1258+aside,y:722,activity:'read'},{x:498+aside,y:752,activity:'coffee'},{x:1006+aside,y:752,activity:'notes'},
-        dice(i%4,turn,4)<.5?{x:296,y:716,activity:'taste'}:{x:1280+aside,y:579+aside/2,activity:'read'}
-      ][(i+turn)%4];
+        null,{x:498+aside,y:752,activity:'coffee'},{x:1006+aside,y:752,activity:'notes'},
+        {x:296,y:716,activity:'taste'}
+      ][choice];
     }
     const stay=8.5+3.5*dice(i,n,5);if(p>=stay)return;
     const [x,y]=HubWorld.spots[i],zone=HubWorld.zone(x,y),known=own[zone],wish=n%2?null:known[(n>>1)%known.length];
@@ -93,8 +115,8 @@ globalThis.GuildLife=(()=>{
   class Scene{
     constructor(){
       this.requests=[];this.nextDispatch=1.2;this.deliveryIndex=0;this.stamps=0;
-      this.waiter={x:615,y:570,v:0,goal:700,wait:0,trips:0};
-      this.nextLine=4;this.nextCrash=20;this.nextTea=13;this.teaTurn=0;this.lastCall=-100;
+      this.fleet=new GuildService.Fleet();this.waiter=this.fleet.active;
+      this.nextLine=4;this.nextCrash=20;
       this.cycle=0;this.queue=[];this.known=new Map();
       this.folk=globalThis.GuildFolk?new GuildFolk.Crew():null;
     }
@@ -130,13 +152,7 @@ globalThis.GuildLife=(()=>{
       this.requests=this.requests.slice(-4);
       for(const id of this.known.keys())if(!team.some(a=>a.id===id))this.known.delete(id);
     }
-    order(t,actors,focus,auto=false){
-      const customer=actors.find(a=>a.id===focus)||actors.find(a=>a.state==='working'&&!a.pinned)||actors[0];
-      if(!customer)return;
-      this.delivery={at:t,auto,x:Math.min(1015,Math.max(507,customer.x-15)),name:customer.alias,id:customer.id};
-      this.nextTea=t+28;
-      this.lastCall=t;
-    }
+    order(t,actors,focus){this.fleet.order(this,t,actors,focus)}
     spill(t,actors,id){
       const hero=actors.find(a=>a.id===id)||actors.find(a=>a.state==='working'&&!a.pinned)||actors[0];
       if(!hero||this.crash&&t-this.crash.at<8)return;
@@ -186,30 +202,7 @@ globalThis.GuildLife=(()=>{
       }
       if(this.demo&&t>=this.nextCrash)this.spill(t,actors);
       if(this.crash&&t-this.crash.at>6.6)this.crash=null;
-      if(t>=this.nextTea&&!this.delivery&&!this.crash){
-        const available=actors.filter(a=>!a.walking&&a.slot<6&&a.state==='working');
-        const pick=available[this.teaTurn++%available.length];
-        if(pick)this.order(t,available,pick.id,true);
-        else this.nextTea=t+16;
-      }
-      if(this.refreshment&&t-this.refreshment.at>4)this.refreshment=null;
-      const w=this.waiter,order=this.delivery;
-      // Without an order the robot potters about: a few metres, a stop, another direction.
-      if(!order&&Math.abs(w.x-w.goal)<2&&(w.wait-=dt)<0){w.trips++;w.goal=523+480*dice(9,w.trips,1);w.wait=.8+3.6*dice(9,w.trips,2)}
-      let dest=w.goal;
-      if(order){
-        dest=order.x;
-        if(Math.abs(w.x-dest)<2&&!order.arrived){
-          order.arrived=t;
-          const target=actors.find(a=>a.id===order.id);
-          if(target)this.refreshment={at:t,x:target.x-23,y:target.y+1,from:w.x+23};
-        }
-        if(order.arrived&&t-order.arrived>2.6)this.delivery=null;
-      }
-      const far=dest-w.x,top=order?230:58+30*dice(9,w.trips,3),want=Math.sign(far)*Math.min(top,Math.sqrt(900*Math.abs(far)));
-      w.v+=Math.max(-520*dt,Math.min(520*dt,want-w.v));
-      if(Math.abs(far)<=Math.abs(w.v*dt)+.4){w.x=dest;w.v=0}else w.x+=w.v*dt;
-      w.y=570+3*Math.sin(w.x/37)+.8*Math.sin(t*3.1);
+      this.fleet.step(this,actors,t,dt);
       if(!enabled){this.speech=null;this.queue=[];return}
       if(this.speech&&t>this.speech.until)this.speech=null;
       if(t<this.nextLine||this.speech||this.delivery||this.crash)return;
@@ -231,5 +224,5 @@ globalThis.GuildLife=(()=>{
       if(next){this.speech={...next,until:t+(this.demo?4.7:12)};this.nextLine=t+(this.demo?15+(this.cycle%4)*2:13)}
     }
   }
-  return {Scene,seats,visit,round,lerp,clamp};
+  return {Scene,seats,library,visit,round,lerp,clamp};
 })();

@@ -170,7 +170,7 @@ select:hover{background-color:#35283b}
 /* Compact, readable labels for the map and the task list */
 :root{--gold:#ffc777;--line:#42313e;--plate:#2d2232;--dim:#c5b3ba;--paper:#fff0d5}
 header,#dashboard,footer{background:#211a28}
-.brand,h1,.sectionTitle h2,.top h2{font:normal 20px/1.15 Hearth,Georgia,serif;letter-spacing:.45px;color:var(--gold)}
+.brand,h1,.sectionTitle h2,.top h2{font:normal 20px/1.15 Hall,Georgia,serif;letter-spacing:.45px;color:var(--gold)}
 .brand{font-size:29px;text-shadow:0 3px #89402f}
 nav button svg{margin-right:6px}
 header{height:58px}footer{height:30px}
@@ -183,7 +183,7 @@ header{height:58px}footer{height:30px}
 .summary h1{color:var(--paper);white-space:nowrap}
 #metrics button{padding:7px 9px;background:#19162190;border-radius:7px}
 #metrics button[aria-pressed=true]{background:#3c2c31}
-#metrics button b{font:normal 24px/1.25 Hearth,system-ui}
+#metrics button b{font:normal 24px/1.25 Hall,system-ui}
 #mishap{padding:4px 5px;display:flex;color:var(--gold)}
 #metrics{padding-bottom:12px}
 #crew{overflow-anchor:none}
@@ -201,7 +201,7 @@ header{height:58px}footer{height:30px}
 #staff,.utterance,#porter,.resident{left:0;top:0}
 #staff,.resident,.utterance{pointer-events:none}
 #porter{border:0;background:none;padding:0;border-radius:50%;cursor:pointer}
-#porter:hover{box-shadow:0 0 10px 3px #fff2b83d,inset 0 0 0 1px #ffe89b}
+#porter:hover,#porter:focus-visible{background:none;outline:none}
 .resident,.actor span{background:#21162aee;color:#fff2d9;font-weight:600;white-space:nowrap;letter-spacing:.1px}
 .actor[data-duty] span,.resident{color:var(--gold);border-color:#c69357}
 .resident{font-size:10px;padding:2px 5px;border:1px solid #ab7147;border-radius:5px}
@@ -278,7 +278,7 @@ header{height:58px}footer{height:30px}
 #stage.picking #buttons .actor{pointer-events:none;opacity:.55}#stage.picking .hotspot,#stage.picking #porter,#stage.picking .utterance{display:none}
 #picker{position:absolute;z-index:5;left:50%;top:60px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100% - 20px);padding:7px 8px 7px 14px;font-size:13px;font-weight:600;color:#fff2d9;background:#171320f5;border:1px solid var(--gold);border-radius:9px;box-shadow:0 3px 12px #0a0614aa}
 .hotspot{position:absolute;left:0;top:0;cursor:pointer;border:0;border-radius:50%;padding:0;background:none}
-.hotspot:hover,.hotspot:focus-visible{background:#ffedac10;box-shadow:inset 0 0 0 1px #ffe89882,0 0 10px #ffc36133}
+.hotspot:hover,.hotspot:focus-visible{background:none;outline:none}
 .mapTools,.place,.zoom,#overview{z-index:3}
 #buttons{z-index:1;pointer-events:none}#buttons .actor{pointer-events:auto}#porter{z-index:2}
 .utterance{z-index:4}#staff{z-index:1}
@@ -528,3 +528,23 @@ body.slim .member .identityLine,body.slim .member .timeLine{margin:0;white-space
 body.slim .member .timeLine{grid-area:1/2;justify-self:end}
 body.slim .member .taskLine{grid-column:1/-1;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.slim .member .tool{display:none}
+
+/* The stained-glass directory */
+#directory{width:min(1060px,96vw);background:radial-gradient(ellipse at 50% -45%,#483058,transparent 70%),#171626}
+.catalogFilters,.catalogFoot,.catalogName{display:flex;gap:8px;align-items:center}
+.catalogFilters{flex-wrap:wrap;margin:12px 0}
+.catalogFilters>*{min-width:0;flex:1 1 140px}
+#findAgent{flex:2 1 245px}
+#agentStats{color:var(--gold);margin:12px 0}
+#agentCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr));gap:9px}
+#agentCards article{display:flex;align-items:center;padding:12px 9px;gap:9px;border:1px solid #493a51;border-radius:10px;background:#211e30;min-width:0}
+#agentCards article.current{border-color:#685061;background:linear-gradient(110deg,#39283a,#221e31 60%)}
+#agentCards canvas{width:56px;flex:none;image-rendering:pixelated}
+#agentCards article>div{min-width:0;flex:1;overflow-wrap:anywhere}
+.catalogName{justify-content:space-between}
+#agentCards small,#agentPrivacy{font-size:11px;color:#bcb1c7}
+#agentCards .current .catalogName small{color:#89dbc4}
+#agentCards .origin{margin:4px 0;color:#ffcf87;font-size:13px}
+.equipment{font-size:12px;margin-bottom:5px}
+.catalogFoot{justify-content:center;margin:12px 0}
+.catalogFoot button{font-size:19px;padding:2px 15px}

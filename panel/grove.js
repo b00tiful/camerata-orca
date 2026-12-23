@@ -42,20 +42,23 @@ globalThis.GuildGrove=(()=>{
       const w=wind(c.foot[0],t),amp=3.2*c.power,[lx,ly]=c.leaf;
       g.drawImage(sheet,...c.back,c.w,c.h,c.x,c.y,c.w,c.h);
       // Rows that lean by the same whole number of screen pixels travel together.
-      // The lashes of a willow hang from a top that stays, and a slow wave runs down to their ends.
+      // The tresses of a willow hang from a top that stays, and a slow wave runs down to their ends.
+      // Seen from near by, neighbours do not swing together: the crown moves in upright strips.
+      const strips=c.weeps&&v.scale>.9?max(2,round(c.w/15)):1;let own=0;
       const lean=j=>{
         const q=1-(j+2)/c.h;
-        if(c.weeps)return round(((1-q)**1.4*(amp*1.2*(w-.1)+(.9+1.5*w)*sin(t*1.25-j*.055+c.id*1.7)))*D);
+        if(c.weeps)return round(((1-q)**1.4*(amp*1.2*(w-.1)+(.9+1.5*w)*sin(t*1.25-j*.055+c.id*1.7+own*1.1)+.45*w*sin(t*2.7-j*.09+own*2.3)))*D);
         return round((amp*q*(w-.1)+.5*c.power*q*(.3+w)*sin(t*1.6+j*.15+c.id))*D);
       };
-      for(let j=0;j<c.h;){
+      for(own=0;own<strips;own++)for(let j=0,x=round(c.w*own/strips),wide=round(c.w*(own+1)/strips)-x;j<c.h;){
         const d=lean(j);let n=j+4;
         while(n<c.h&&lean(n)===d)n+=4;
         n=min(n,c.h);
         const a=j?(round((c.y+j)*D+oy)-oy)/D-c.y:0,b=n<c.h?(round((c.y+n)*D+oy)-oy)/D-c.y:c.h;
-        if(b>a)g.drawImage(sheet,lx,ly+a,c.w,b-a,c.x+d/D,c.y+a,c.w,b-a);
+        if(b>a)g.drawImage(sheet,lx+x,ly+a,wide,b-a,c.x+x+d/D,c.y+a,wide,b-a);
         j=n;
       }
+      own=0;
       if(c.over)g.drawImage(sheet,...c.over,c.w,c.h,c.x,c.y,c.w,c.h);
       if(w>.22)c.twigs.forEach(([x,y,side],k)=>{
         const l=max(0,min(c.w-6,x-3)),u=max(0,min(c.h-5,y-2));

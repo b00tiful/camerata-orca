@@ -103,8 +103,12 @@ globalThis.GuildPixels=(()=>{
   }
   function star(m,x,y,color,k){
     const c=ink(color),u=scale(m),n=max(1,round(k*u)),[X,Y]=at(m,x+.5,y+.5),a=Math.floor(X),q=Math.floor(Y);
-    span(a-n,a+n+1,q,c);
-    for(let j=1;j<=n;j++){const e=n>3&&j===1?1:0;span(a-e,a+e+1,q-j,c);span(a-e,a+e+1,q+j,c)}
+    const h=max(1,round(n*.78));
+    for(let j=-h;j<=h;j++){
+      const e=round((h-Math.abs(j))*.63);
+      span(a-e,a+e+1,q+j,c);
+    }
+    if(h>2)span(a,a+1,q,ink('#fffced'));
   }
   function ready(){
     if(sheets===undefined){

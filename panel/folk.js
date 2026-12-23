@@ -49,7 +49,7 @@ globalThis.GuildFolk=(()=>{
     fisher(n){
       const fire=sites('fire',garden)[0],pier=sites('dock').sort((a,b)=>a[0]-b[0])[0];
       if(!pier)return [];
-      const cast={at:[pier[0]-8,pier[1]+34],look:[pier[0]-14,pier[1]+74],act:'fish',time:24},otter=GuildFauna.shore;
+      const cast={at:[pier[0]-8,pier[1]+34],look:[pier[0]-14,pier[1]+74],act:'fish',time:24},otter=GuildFauna.shore();
       return [[cast,{at:[otter[0]-34,otter[1]],look:[otter[0]-10,otter[1]],act:'toss',time:6,load:'pail'}],
         [{...cast,time:20}],[look(430,900,220,60)],[touch(4)],[touch(4)],[fire&&{at:[fire[0]-38,fire[1]+6],look:[fire[0],fire[1]-8],act:n%2?'sit':'grill',time:15,load:n%2?'':'pail'}]];
     },
@@ -420,7 +420,7 @@ globalThis.GuildFolk=(()=>{
     if(!crew)return out;
     const mood=scene.sky?.look(t),use=(x,y,fn)=>()=>{
       const out=['ground','water'].includes(HubWorld.anchors.cover?.(x,y));
-      K=kit;shade=out?GuildWeather.tint(scene.sky,t,x,y,.3):null;tone=out?'':mood==='night'?'#7560dd':mood==='rain'?'#468ada':'';
+      K=kit;shade=out?GuildWeather.tint(scene.sky,t,x,y,.3):null;tone=out||kit.hush?.()?'':mood==='night'?'#7560dd':mood==='rain'?'#468ada':'';
       const hidden=GuildPaths.behind(kit.g(),x,y,26,96);fn();if(hidden)kit.g().restore();
     };
     for(const one of crew.people){

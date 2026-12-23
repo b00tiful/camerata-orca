@@ -8,6 +8,8 @@ import {FRESH,sessionFacts,lastProgress,type Line} from './sessions'
 // that agent up again before every read, so a stale or foreign id reads nothing.
 // Model and effort come from the agents' own logs on this computer, see sessions.ts.
 const LINES=60, WIDTH=1400
+// Other projects: how long the map waits for them, and how long an answer of theirs serves.
+const OTHERS=2500, REST=20000, IDLE=600000
 const short=(branch?:string|null)=>(branch||'').replace(/^refs\/heads\//,'')
 const flat=(path?:string|null)=>(path||'').replace(/[\\/]+$/,'')
 const fail=(code:string,message:string)=>Object.assign(new Error(message),{code})
@@ -30,6 +32,39 @@ export default function activate(orca:OrcaWorkerApi){
     throw fail('conflict','The focused workspace is not in workspace.list')
   }
 
+  // The team of another workspace, portraits only. A fresh answer is asked for only now and then.
+  const visited=new Map<string,{at:number,list:any[]}>(),asking=new Map<string,{at:number,reply:Promise<any[]>}>()
+  async function abroad(w:any,until:number):Promise<any[]>{
+    const id=w.id,known=visited.get(id)
+    if(known&&Date.now()-known.at<(w.status?.terminalCount===0?IDLE:REST))return known.list
+    // One question at a time. Who was silent for the whole wait is not waited for again.
+    let open=asking.get(id)
+    const left=Math.min(until-Date.now(),open?open.at+OTHERS-Date.now():OTHERS)
+    if(left<=0){if(known)return known.list;throw fail('timeout','No time left')}
+    let timer:any
+    const ask=async()=>{
+      const {agents}:any=await call('agents.list',{workspaceId:id})
+      const list=[]
+      for(const a of agents){
+        const tags=String(a.title||'')+' '+String(a.task?.title||'')
+        // Model and effort stand in the agent's own log on this computer. Nothing else is taken from it.
+        const own=(w.hostId||'local')==='local'?await sessionFacts(a.agent,a.sessionId):{} as any
+        list.push({sessionId:a.sessionId,terminalId:a.terminalId,paneKey:a.paneKey,agent:a.agent,modelId:a.modelId,
+          model:own.model||a.model||a.modelId||/\[model:([^\]\n]{1,55})\]/i.exec(tags)?.[1],
+          effort:own.effort||a.effort||a.reasoningEffort||/\[effort:([^\]\n]{1,20})\]/i.exec(tags)?.[1],
+          code:/\[look:(\d{6})\]/i.exec(tags)?.[1],state:a.state,branch:short(w.branch)})
+      }
+      visited.set(id,{at:Date.now(),list});return list
+    }
+    if(!open){
+      open={at:Date.now(),reply:ask()};asking.set(id,open)
+      open.reply.catch(()=>{}).then(()=>asking.delete(id))
+    }
+    try{return await Promise.race([open.reply,new Promise<never>((_,no)=>{timer=setTimeout(()=>no(fail('timeout','No answer')),left)})])}
+    catch(e){if(known)return known.list;throw e}
+    finally{clearTimeout(timer)}
+  }
+
   async function repository(withStatus=false){
     const ctx=await call('workspace.readContext',{})
     if(!ctx)return null
@@ -39,7 +74,7 @@ export default function activate(orca:OrcaWorkerApi){
     const rows=grouped
       ?workspaces.filter(w=>w.kind==='worktree'&&w.projectId===home.projectId&&(w.hostId||'local')===(home.hostId||'local'))
       :[home]
-    return {ctx,home,rows,grouped,truncated,statusTruncated}
+    return {ctx,home,rows,grouped,truncated,statusTruncated,workspaces}
   }
 
   // The checkout at the project's own path is the main one, whatever its branch is called.
@@ -56,7 +91,7 @@ export default function activate(orca:OrcaWorkerApi){
 
   let cursor=0,lastRead=0
   const heard=new Map<string,Line>(),gist=(s='')=>s.replace(/[^\p{L}\d]/gu,'').slice(0,40)
-  orca.panels.handle('hearth.team',async(input:any,{signal})=>{
+  orca.panels.handle('hall.team',async(input:any,{signal})=>{
     // Before host API 1.10 agents.list ignores workspaceId and would repeat one team for each branch.
     if(orca.api.major===1&&orca.api.minor<10)throw fail('unavailable','Host API 1.10 is required')
     const found=await repository(true)
@@ -114,15 +149,41 @@ export default function activate(orca:OrcaWorkerApi){
     }
     // Part of a team must never pass for the whole team.
     if(signal.aborted)throw fail('aborted','Request aborted')
+    // Other projects provide portrait metadata only, never tasks, screen text or handles.
+    const directory=new Map<string,{id:string,name:string,agents:any[]}>()
+    let incomplete=!!found.truncated
+    if(input?.directory){
+      // Branches without a terminal are not on the map, but those who worked there belong to the book. They come last.
+      const idle=(w:any)=>Number(w.status?.terminalCount===0)
+      const others=found.workspaces.filter(w=>!active.includes(w)).sort((a,b)=>idle(a)-idle(b))
+      // They must not hold up the map: whoever has not answered in time is told as missing.
+      const until=Date.now()+OTHERS
+      await each(others,async w=>{
+        try{
+          const list=await abroad(w,until)
+          const grouped=w.kind==='worktree'&&w.projectId
+          const id=grouped?'repo:'+(w.hostId||'local')+':'+w.projectId:w.id
+          const project=directory.get(id)||{id,name:grouped?w.project||w.name:w.name,agents:[] as any[]}
+          directory.set(id,project)
+          for(const a of list){
+            const key=a.terminalId||a.sessionId||a.paneKey
+            if(key&&!project.agents.some(b=>(b.terminalId||b.sessionId||b.paneKey)===key))project.agents.push(a)
+          }
+        }catch{incomplete=true}
+      })
+      if(signal.aborted)throw fail('aborted','Request aborted')
+    }
     const members=[...new Set([ctx.workspaceId,...rows.map(w=>w.id)].filter(Boolean))]
-    return {
+    // Orca refuses an answer with a single undefined in it, JSON drops such fields.
+    return JSON.parse(JSON.stringify({
       id:grouped?'repo:'+(home.hostId||'local')+':'+home.projectId:home.id,
       name:grouped?root.project||root.name:home.name,
+      ...(input?.directory?{directory:[...directory.values()].sort((a,b)=>a.id.localeCompare(b.id)),incomplete}:{}),
       members,agents,missing,truncated:!!found.truncated
-    }
+    }))
   })
 
-  orca.panels.handle('hearth.tail',async(input:any,{signal})=>{
+  orca.panels.handle('hall.tail',async(input:any,{signal})=>{
     if(typeof input?.terminalId!=='string'||typeof input.workspace!=='string')throw fail('invalid_params','Expected an agent')
     const project=await repository()
     if(!project?.rows.some(w=>w.id===input.workspace))return {reason:'moved'}

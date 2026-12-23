@@ -7,7 +7,7 @@ import {sessionFacts,lastProgress,agyLabel} from './sessions'
 const row=(value:unknown)=>JSON.stringify(value)+'\n'
 const reply=(model:string,effort?:string,more={})=>row({type:'assistant',effort,message:{model,content:[{type:'text',text:'SECRET'}]},...more})
 async function home(run:(dir:string)=>Promise<void>){
-  const dir=await mkdtemp(join(tmpdir(),'hearth-')),{CLAUDE_CONFIG_DIR,CODEX_HOME}=process.env
+  const dir=await mkdtemp(join(tmpdir(),'hall-')),{CLAUDE_CONFIG_DIR,CODEX_HOME}=process.env
   process.env.CLAUDE_CONFIG_DIR=join(dir,'claude');process.env.CODEX_HOME=join(dir,'codex')
   try{await run(dir)}finally{
     for(const [k,v] of Object.entries({CLAUDE_CONFIG_DIR,CODEX_HOME}))if(v===undefined)delete process.env[k];else process.env[k]=v

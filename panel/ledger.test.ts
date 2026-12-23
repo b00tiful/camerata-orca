@@ -1,7 +1,7 @@
 import {assert,test} from 'orca/testing'
 import './model.js'
 import './ledger.js'
-const ledger=(globalThis as any).HearthLedger
+const ledger=(globalThis as any).GuildLedger
 test('A short observed task counts once, resumes across restarts, skips waits and expires',()=>{
   let settings:any={}
   const now=1800000000000
@@ -23,7 +23,7 @@ test('A short observed task counts once, resumes across restarts, skips waits an
 })
 
 import './journey.js'
-const map=(globalThis as any).HearthJourney
+const map=(globalThis as any).GuildJourney
 test('An award keeps a local link and a lasting count without retaining the task',()=>{
   const data:any={},now=1800000000000
   const update=(state:string,dt:number)=>ledger.observe(data,[

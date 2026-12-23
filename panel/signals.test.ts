@@ -2,7 +2,7 @@ import {assert,test} from 'orca/testing'
 import './model.js'
 import './signals.js'
 
-const signals=(globalThis as any).HearthSignals
+const signals=(globalThis as any).GuildSignals
 const Hall=(globalThis as any).Hall
 
 test('Markers skip in-bounds people, project off-screen rays onto the box border and merge within gap',()=>{
